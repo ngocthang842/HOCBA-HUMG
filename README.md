@@ -21,27 +21,66 @@ Phần mềm hoàn chỉnh phục vụ xét tuyển học bạ trực tuyến ch
 
 ---
 
-## 2. Chạy dự án trực tiếp với PostgreSQL (Supabase / Cloud / Local)
+## 2. Hướng dẫn cài đặt & chạy dự án (khi mới `git clone` về)
 
-Cơ sở dữ liệu PostgreSQL đã được migrate và seed đầy đủ lên Supabase theo cấu hình trong `.env`.
+### Bước 1: Clone mã nguồn và tạo file `.env`
+```bash
+git clone https://github.com/tcong0519/Ph-n-M-m-Qu-n-L-X-t-Tuy-n-HUMG.git
+cd Ph-n-M-m-Qu-n-L-X-t-Tuy-n-HUMG
+cp .env.example .env   # Trên Windows PowerShell: Copy-Item .env.example .env
+```
 
-### Khởi động Backend (FastAPI - cổng 8000):
+### Bước 2: Chọn 1 trong 3 cách cấu hình Cơ sở dữ liệu trong `.env`
+
+- **Cách A – Dùng PostgreSQL trên Cloud (Supabase / Neon / Server riêng):**
+  Mở `.env` và dán Connection URL vào `DATABASE_URL` & `DATABASE_URL_SYNC`:
+  ```env
+  DATABASE_URL=postgresql://user:password@host:5432/postgres
+  DATABASE_URL_SYNC=postgresql://user:password@host:5432/postgres
+  ```
+  *(Nếu dùng chung DB Supabase đã khởi tạo sẵn của nhóm thì không cần chạy lại migrate/seed).*
+
+- **Cách B – Chạy trọn bộ bằng Docker Compose (tự dựng PostgreSQL 16 + PgBouncer + Redis + MinIO + Nginx):**
+  ```bash
+  docker compose -f infra/docker-compose.yml --env-file .env up -d --build
+  docker compose -f infra/docker-compose.yml exec backend alembic upgrade head
+  docker compose -f infra/docker-compose.yml exec backend python scripts/seed.py
+  ```
+  Sau đó mở thẳng `http://localhost` (qua Nginx) hoặc `http://localhost:3000`.
+
+- **Cách C – Chạy thử nhanh trên máy cá nhân không có Docker / PostgreSQL:**
+  Trong `.env`, đổi `DATABASE_URL` sang SQLite nội bộ:
+  ```env
+  DATABASE_URL=sqlite+aiosqlite:///./mda_local.db
+  DATABASE_URL_SYNC=sqlite:///./mda_local.db
+  ```
+
+### Bước 3: Cài thư viện & khởi động (khi chạy trực tiếp không qua Docker)
+
+**Terminal 1 – Backend FastAPI (cổng 8000):**
 ```powershell
 cd backend
+pip install -r requirements.txt
+
+# Chỉ cần chạy 2 lệnh dưới nếu dùng DB mới trống (chưa có bảng/dữ liệu):
+alembic upgrade head
+python scripts/seed.py
+
+# Huấn luyện bộ phân loại ý định Trợ lý tuyển sinh (tạo file .pkl local):
+python scripts/augment_faq.py
+python scripts/train_intent.py
+
+# Chạy API server:
 uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 ```
 
-### Khởi động Frontend (Next.js - cổng 3000):
+**Terminal 2 – Frontend Next.js (cổng 3000):**
 ```powershell
 cd frontend
+npm install
 npm run dev
 ```
-Truy cập: `http://localhost:3000`
-
-### Hoặc chạy trọn bộ bằng Docker Compose:
-```bash
-docker compose -f infra/docker-compose.yml --env-file .env up -d --build
-```
+Truy cập trình duyệt tại: `http://localhost:3000`
 
 ---
 
