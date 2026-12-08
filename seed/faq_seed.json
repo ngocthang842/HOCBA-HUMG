@@ -1,0 +1,124 @@
+{
+  "_note": "Bộ câu hỏi gốc (seed) cho Trợ lý tuyển sinh MDA. Mỗi mục: intent + role (candidate/staff/all) + các biến thể câu hỏi + câu trả lời chuẩn. Dùng để (1) nạp vào bảng knowledge_docs cho RAG, (2) sinh dữ liệu train bộ phân loại ý định (augment không dấu, viết tắt). Câu trả lời có dấu [CẦN XÁC NHẬN] phải được Ban tuyển sinh duyệt lại trước khi go-live.",
+  "items": [
+    {"intent": "greeting", "role": "all",
+     "questions": ["xin chào", "chào bạn", "alo hỗ trợ mình với", "hi"],
+     "answer": "Chào bạn! Mình là Trợ lý tuyển sinh Trường Đại học Mỏ - Địa chất (mã trường MDA). Bạn cần hỗ trợ về cách đăng ký, tải học bạ, tính điểm hay tra cứu hồ sơ?"},
+
+    {"intent": "how_to_register", "role": "candidate",
+     "questions": ["cách đăng ký xét tuyển học bạ như thế nào", "đk xét học bạ ntn", "quy trình nộp hồ sơ học bạ", "các bước đăng ký xét tuyển"],
+     "answer": "Quy trình gồm 5 bước: (1) Tạo tài khoản bằng Google, email hoặc số điện thoại; (2) Khai báo thông tin cá nhân; (3) Tải ảnh học bạ lớp 10, 11, 12 - hệ thống tự điền điểm, bạn kiểm tra lại; (4) Chọn ngành và tổ hợp, hệ thống tự tính điểm xét tuyển; (5) Cam kết và nộp hồ sơ. Sau đó bạn BẮT BUỘC đăng ký nguyện vọng trên Cổng tuyển sinh của Bộ GD&ĐT với mã trường MDA."},
+
+    {"intent": "how_to_register", "role": "candidate",
+     "questions": ["có phải đăng ký trên web bộ nữa không", "đăng ký trên trường rồi có cần đăng ký trên bộ không", "nguyện vọng trên cổng bộ"],
+     "answer": "Có. Hồ sơ trên cổng của trường dùng để xét điều kiện và tính điểm. Để được xét trúng tuyển chính thức, bạn phải đăng ký nguyện vọng trên Cổng tuyển sinh của Bộ GD&ĐT (thisinh.thitotnghiepthpt.edu.vn) hoặc Cổng dịch vụ công Quốc gia, chọn đúng mã trường MDA, mã ngành và phương thức xét học bạ, trong thời hạn Bộ quy định."},
+
+    {"intent": "eligibility", "role": "all",
+     "questions": ["điều kiện xét học bạ mỏ địa chất", "bao nhiêu điểm thì đủ điều kiện nộp", "điều kiện hạnh kiểm", "học bạ dưới 18 có nộp được không"],
+     "answer": "Điều kiện nộp hồ sơ: tổng điểm trung bình cả năm lớp 10, 11, 12 của 3 môn trong tổ hợp xét tuyển đạt từ 18,00 điểm trở lên (thang 30) và hạnh kiểm Khá trở lên. Một số ngành có thể có điều kiện bổ sung theo Đề án tuyển sinh. [CẦN XÁC NHẬN theo Đề án năm hiện hành]"},
+
+    {"intent": "score_formula", "role": "all",
+     "questions": ["cách tính điểm xét học bạ", "công thức tính điểm học bạ mda", "điểm xét tuyển tính sao", "tính điểm tổ hợp thế nào"],
+     "answer": "Điểm xét tuyển = ĐTB môn 1 + ĐTB môn 2 + ĐTB môn 3 + Điểm ưu tiên (nếu có). Trong đó ĐTB mỗi môn = (Điểm cả năm lớp 10 + lớp 11 + lớp 12) / 3. Hệ thống tự tính cho tất cả tổ hợp của ngành bạn chọn."},
+
+    {"intent": "priority_points", "role": "all",
+     "questions": ["điểm ưu tiên khu vực bao nhiêu", "kv1 được cộng mấy điểm", "kv2-nt cộng bao nhiêu", "đối tượng ưu tiên cộng điểm thế nào"],
+     "answer": "Mức ưu tiên khu vực: KV1 +0,75; KV2-NT +0,5; KV2 +0,25; KV3 không cộng. Đối tượng ưu tiên: nhóm UT1 +2,0; nhóm UT2 +1,0. Nếu tổng điểm 3 môn từ 22,5 trở lên, điểm ưu tiên được giảm dần theo công thức ((30 - tổng điểm)/7,5) x mức ưu tiên."},
+
+    {"intent": "benchmark_lookup", "role": "all",
+     "questions": ["điểm chuẩn công nghệ thông tin học bạ", "điểm chuẩn ngành kỹ thuật điện", "ngành nào điểm chuẩn thấp nhất", "điểm chuẩn ngôn ngữ trung"],
+     "answer": "Điểm chuẩn tham khảo được tra trực tiếp từ bảng ngành (45 ngành). Ví dụ: Công nghệ thông tin (7480201) 23,00; Kỹ thuật điện (7520201) 25,85; Ngôn ngữ Trung Quốc (7220204) 26,39. Điểm chuẩn năm nay có thể thay đổi tùy chỉ tiêu và số lượng hồ sơ.",
+     "dynamic_source": "majors.benchmark"},
+
+    {"intent": "combo_lookup", "role": "all",
+     "questions": ["ngành kế toán xét tổ hợp nào", "cntt xét khối gì", "khối a00 học được ngành nào", "tổ hợp x06 là môn gì"],
+     "answer": "Mỗi ngành xét 6-8 tổ hợp. Bạn có thể xem cột 'Tổ hợp môn' trong bảng điểm chuẩn hoặc hỏi tên ngành cụ thể, mình sẽ liệt kê tổ hợp và các môn tương ứng.",
+     "dynamic_source": "majors.combos + combinations"},
+
+    {"intent": "upload_help", "role": "candidate",
+     "questions": ["chụp học bạ thế nào cho rõ", "tải ảnh học bạ bị lỗi", "ảnh học bạ phải chụp trang nào", "file ảnh tối đa bao nhiêu mb"],
+     "answer": "Chụp trang có bảng điểm cả năm của từng lớp (10, 11, 12), đặt học bạ trên mặt phẳng, đủ sáng, không bị lóa đèn, chụp thẳng và rõ cả họ tên, lớp. Hỗ trợ JPG/PNG, tối đa 10MB mỗi ảnh. Mỗi lớp tải vào đúng ô của lớp đó."},
+
+    {"intent": "autofill_wrong", "role": "candidate",
+     "questions": ["điểm tự điền bị sai", "hệ thống điền sai điểm toán", "ảnh mờ nên điểm sai sửa thế nào", "điểm tự động không đúng"],
+     "answer": "Bạn hãy chụp lại ảnh rõ hơn rồi tải lại. Nếu vẫn sai, bạn có thể sửa trực tiếp vào ô điểm. Các ô đã sửa sẽ được cán bộ tuyển sinh đối chiếu với ảnh học bạ, nên bạn cần sửa đúng như trong học bạ để hồ sơ được duyệt nhanh."},
+
+    {"intent": "wrong_grade_upload", "role": "candidate",
+     "questions": ["tải nhầm ảnh lớp 10 vào lớp 11", "up nhầm lớp", "báo sai lớp học bạ"],
+     "answer": "Bạn bấm vào ô của lớp bị nhầm, chọn 'Tải ảnh khác' và tải đúng ảnh. Nếu hồ sơ đã nộp, vào 'Hồ sơ của tôi' > 'Cập nhật hồ sơ' (chỉ thực hiện được khi hồ sơ đang ở trạng thái Chờ duyệt hoặc Yêu cầu bổ sung)."},
+
+    {"intent": "name_mismatch", "role": "candidate",
+     "questions": ["báo họ tên không khớp học bạ", "tên trong học bạ khác tên khai báo", "sao hồ sơ bị yêu cầu bổ sung vì tên"],
+     "answer": "Họ tên khai báo phải trùng với họ tên trên học bạ và CCCD. Bạn kiểm tra lại chính tả và dấu. Nếu học bạ có tên cũ (đổi tên), hãy tải thêm giấy tờ chứng minh ở mục 'Minh chứng bổ sung'."},
+
+    {"intent": "edit_after_submit", "role": "candidate",
+     "questions": ["nộp rồi có sửa được không", "muốn đổi nguyện vọng", "sửa hồ sơ sau khi nộp", "thay đổi ngành đăng ký"],
+     "answer": "Bạn được cập nhật hồ sơ khi trạng thái là 'Chờ duyệt' hoặc 'Yêu cầu bổ sung' và còn trong thời hạn đăng ký. Khi hồ sơ đã 'Đã duyệt' thì cần liên hệ Ban tuyển sinh."},
+
+    {"intent": "max_wishes", "role": "candidate",
+     "questions": ["đăng ký được bao nhiêu nguyện vọng", "tối đa mấy ngành", "đăng ký nhiều ngành được không"],
+     "answer": "Trên cổng của trường bạn có thể đăng ký nhiều nguyện vọng và sắp xếp thứ tự ưu tiên (NV1 là ưu tiên cao nhất). [CẦN XÁC NHẬN số nguyện vọng tối đa theo Đề án]"},
+
+    {"intent": "fee", "role": "candidate",
+     "questions": ["lệ phí xét tuyển bao nhiêu", "có mất phí không", "nộp lệ phí ở đâu"],
+     "answer": "[CẦN XÁC NHẬN] Lệ phí xét tuyển và cách nộp theo thông báo của Ban tuyển sinh năm hiện hành."},
+
+    {"intent": "deadline", "role": "all",
+     "questions": ["hạn nộp hồ sơ học bạ", "khi nào hết hạn đăng ký", "thời gian xét tuyển đợt 1"],
+     "answer": "Thời gian các đợt được hiển thị ở trang chủ và mục 'Thông báo'. [CẦN XÁC NHẬN] lấy từ cấu hình Đợt tuyển sinh trong hệ thống.",
+     "dynamic_source": "admission_rounds"},
+
+    {"intent": "my_status", "role": "candidate",
+     "questions": ["hồ sơ của em duyệt chưa", "trạng thái hồ sơ của tôi", "hồ sơ em có lỗi gì không", "em đủ điểm ngành nào"],
+     "answer": "Mình sẽ tra trạng thái hồ sơ của chính bạn (mã hồ sơ, bước hiện tại, ghi chú của cán bộ, điểm từng nguyện vọng so với điểm chuẩn tham khảo).",
+     "dynamic_source": "admission_profiles WHERE user_id = current_user"},
+
+    {"intent": "forgot_password", "role": "candidate",
+     "questions": ["quên mật khẩu", "không đăng nhập được", "đổi số điện thoại đăng nhập"],
+     "answer": "Ở màn đăng nhập chọn 'Quên mật khẩu', nhập email hoặc số điện thoại để nhận mã OTP đặt lại mật khẩu. Nếu bạn đăng ký bằng Google, hãy bấm 'Tiếp tục với Google'."},
+
+    {"intent": "result_lookup", "role": "candidate",
+     "questions": ["khi nào có kết quả", "xem kết quả trúng tuyển ở đâu", "đỗ rồi làm gì tiếp"],
+     "answer": "Kết quả được cập nhật ở mục 'Hồ sơ của tôi' và gửi email. Sau khi trúng tuyển, bạn xác nhận nhập học trên hệ thống của Bộ GD&ĐT và làm thủ tục nhập học theo thông báo của trường."},
+
+    {"intent": "contact", "role": "all",
+     "questions": ["số điện thoại tuyển sinh", "liên hệ ban tuyển sinh", "địa chỉ trường mỏ địa chất"],
+     "answer": "Trường Đại học Mỏ - Địa chất: số 18 phố Viên, phường Đông Ngạc, Hà Nội. [CẦN XÁC NHẬN hotline/email tuyển sinh hiện hành]"},
+
+    {"intent": "privacy", "role": "candidate",
+     "questions": ["ảnh học bạ có bị lộ không", "dữ liệu cá nhân có an toàn không"],
+     "answer": "Ảnh học bạ và thông tin cá nhân chỉ được cán bộ tuyển sinh có thẩm quyền xem, mọi lượt truy cập đều được ghi nhật ký."},
+
+    {"intent": "out_of_scope", "role": "all",
+     "questions": ["thời tiết hôm nay", "giải bài toán này", "ký túc xá còn phòng không", "học phí kỳ 1 bao nhiêu"],
+     "answer": "Câu hỏi này nằm ngoài phạm vi hỗ trợ xét tuyển học bạ. Bạn vui lòng xem trang humg.edu.vn hoặc liên hệ phòng ban liên quan."},
+
+    {"intent": "privacy_blocked", "role": "candidate",
+     "questions": ["cho xem hồ sơ bạn nguyễn văn a", "điểm của bạn khác", "tra mã hồ sơ của người khác"],
+     "answer": "Vì quyền riêng tư, bạn chỉ có thể tra cứu hồ sơ của chính mình."},
+
+    {"intent": "staff_overview", "role": "staff",
+     "questions": ["tổng quan hồ sơ hôm nay", "có bao nhiêu hồ sơ chờ duyệt", "thống kê đợt 1"],
+     "answer": "Truy vấn thống kê theo đợt: tổng hồ sơ, đã duyệt, chờ duyệt, yêu cầu bổ sung, số cảnh báo đỏ/vàng.",
+     "dynamic_source": "SQL aggregate"},
+
+    {"intent": "staff_alerts", "role": "staff",
+     "questions": ["hồ sơ nào lệch tên", "ai sửa điểm nhiều", "danh sách hồ sơ trùng ảnh", "hồ sơ ảnh mờ"],
+     "answer": "Liệt kê hồ sơ theo loại cảnh báo (lệch họ tên, sai lớp, trùng ảnh, sửa điểm, ảnh mờ) trong phạm vi được phân công.",
+     "dynamic_source": "verification_alerts"},
+
+    {"intent": "staff_lookup", "role": "staff",
+     "questions": ["kiểm tra hồ sơ MDA26-000123", "thí sinh cccd 0013... đăng ký ngành gì", "thế bạn đó lớp 12 có sửa điểm không"],
+     "answer": "Tra chi tiết hồ sơ theo mã/CCCD/họ tên, hỗ trợ hỏi nối tiếp về cùng thí sinh.",
+     "dynamic_source": "admission_profiles + transcript_scores"},
+
+    {"intent": "staff_major_stats", "role": "staff",
+     "questions": ["ngành nào nhiều nv1 nhất", "số hồ sơ ngành kỹ thuật điện", "dự kiến điểm chuẩn cntt theo chỉ tiêu"],
+     "answer": "Thống kê nguyện vọng theo ngành, phổ điểm và mô phỏng điểm chuẩn theo chỉ tiêu.",
+     "dynamic_source": "application_wishes"},
+
+    {"intent": "staff_draft_notice", "role": "staff",
+     "questions": ["soạn email nhắc bổ sung học bạ", "viết thông báo cho thí sinh ảnh mờ"],
+     "answer": "Soạn mẫu thông báo dựa trên danh sách và lý do cảnh báo (chế độ AI nâng cao, chỉ dành cho cán bộ)."}
+  ]
+}
