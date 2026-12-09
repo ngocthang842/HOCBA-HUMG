@@ -36,15 +36,15 @@
      "dynamic_source": "majors.combos + combinations"},
 
     {"intent": "upload_help", "role": "candidate",
-     "questions": ["chụp học bạ thế nào cho rõ", "tải ảnh học bạ bị lỗi", "ảnh học bạ phải chụp trang nào", "file ảnh tối đa bao nhiêu mb"],
+     "questions": ["chụp học bạ thế nào cho rõ", "tải ảnh học bạ bị lỗi", "ảnh học bạ phải chụp trang nào", "file ảnh tối đa bao nhiêu mb", "Em chụp bằng điện thoại thì cần lấy trọn phần nào của trang học bạ?", "up anh hoc ba bi loi phai lam sao"],
      "answer": "Chụp trang có bảng điểm cả năm của từng lớp (10, 11, 12), đặt học bạ trên mặt phẳng, đủ sáng, không bị lóa đèn, chụp thẳng và rõ cả họ tên, lớp. Hỗ trợ JPG/PNG, tối đa 10MB mỗi ảnh. Mỗi lớp tải vào đúng ô của lớp đó."},
 
     {"intent": "autofill_wrong", "role": "candidate",
-     "questions": ["điểm tự điền bị sai", "hệ thống điền sai điểm toán", "ảnh mờ nên điểm sai sửa thế nào", "điểm tự động không đúng"],
+     "questions": ["điểm tự điền bị sai", "hệ thống điền sai điểm toán", "ảnh mờ nên điểm sai sửa thế nào", "điểm tự động không đúng", "Điểm Toán trên ảnh là 8 mà hệ thống đọc thành 6 thì em sửa ở đâu?", "may doc sai diem tren hoc ba"],
      "answer": "Bạn hãy chụp lại ảnh rõ hơn rồi tải lại. Nếu vẫn sai, bạn có thể sửa trực tiếp vào ô điểm. Các ô đã sửa sẽ được cán bộ tuyển sinh đối chiếu với ảnh học bạ, nên bạn cần sửa đúng như trong học bạ để hồ sơ được duyệt nhanh."},
 
     {"intent": "wrong_grade_upload", "role": "candidate",
-     "questions": ["tải nhầm ảnh lớp 10 vào lớp 11", "up nhầm lớp", "báo sai lớp học bạ"],
+     "questions": ["tải nhầm ảnh lớp 10 vào lớp 11", "up nhầm lớp", "báo sai lớp học bạ", "Em lỡ chọn ảnh năm lớp 12 cho ô lớp 11, thay lại thế nào?", "up nham hoc ba lop 11 sang o lop 10"],
      "answer": "Bạn bấm vào ô của lớp bị nhầm, chọn 'Tải ảnh khác' và tải đúng ảnh. Nếu hồ sơ đã nộp, vào 'Hồ sơ của tôi' > 'Cập nhật hồ sơ' (chỉ thực hiện được khi hồ sơ đang ở trạng thái Chờ duyệt hoặc Yêu cầu bổ sung)."},
 
     {"intent": "name_mismatch", "role": "candidate",
@@ -52,7 +52,7 @@
      "answer": "Họ tên khai báo phải trùng với họ tên trên học bạ và CCCD. Bạn kiểm tra lại chính tả và dấu. Nếu học bạ có tên cũ (đổi tên), hãy tải thêm giấy tờ chứng minh ở mục 'Minh chứng bổ sung'."},
 
     {"intent": "edit_after_submit", "role": "candidate",
-     "questions": ["nộp rồi có sửa được không", "muốn đổi nguyện vọng", "sửa hồ sơ sau khi nộp", "thay đổi ngành đăng ký"],
+     "questions": ["nộp rồi có sửa được không", "muốn đổi nguyện vọng", "sửa hồ sơ sau khi nộp", "thay đổi ngành đăng ký", "Em đã bấm nộp hồ sơ, giờ muốn đổi ngành thì còn sửa được không?", "nop xong roi em doi nguyen vong duoc ko"],
      "answer": "Bạn được cập nhật hồ sơ khi trạng thái là 'Chờ duyệt' hoặc 'Yêu cầu bổ sung' và còn trong thời hạn đăng ký. Khi hồ sơ đã 'Đã duyệt' thì cần liên hệ Ban tuyển sinh."},
 
     {"intent": "max_wishes", "role": "candidate",
@@ -74,7 +74,7 @@
      "dynamic_source": "admission_profiles WHERE user_id = current_user"},
 
     {"intent": "forgot_password", "role": "candidate",
-     "questions": ["quên mật khẩu", "không đăng nhập được", "đổi số điện thoại đăng nhập"],
+     "questions": ["quên mật khẩu", "không đăng nhập được", "đổi số điện thoại đăng nhập", "Em quên mật khẩu tài khoản xét tuyển, lấy lại ở đâu?", "quen mat khau dang nhap cong xet tuyen"],
      "answer": "Ở màn đăng nhập chọn 'Quên mật khẩu', nhập email hoặc số điện thoại để nhận mã OTP đặt lại mật khẩu. Nếu bạn đăng ký bằng Google, hãy bấm 'Tiếp tục với Google'."},
 
     {"intent": "result_lookup", "role": "candidate",

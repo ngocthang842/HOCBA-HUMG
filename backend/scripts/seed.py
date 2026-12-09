@@ -315,21 +315,28 @@ async def run_seed() -> None:
         # 7. Knowledge Docs (FAQ)
         faq_data = json.loads((ROOT_DIR / "seed" / "faq_seed.json").read_text(encoding="utf-8"))
         existing_docs = (await db.execute(select(KnowledgeDoc))).scalars().all()
-        if not existing_docs:
-            for idx, item in enumerate(faq_data["items"], start=1):
-                ans = item["answer"]
-                db.add(
-                    KnowledgeDoc(
-                        intent=item["intent"],
-                        role_scope=item["role"],
-                        title=item["questions"][0].capitalize() if item.get("questions") else item["intent"],
-                        questions=item.get("questions", []),
-                        answer=ans,
-                        needs_confirmation="[CẦN XÁC NHẬN]" in ans,
-                        is_approved=True,
-                        dynamic_source=item.get("dynamic_source"),
-                    )
+        docs_by_title = {(doc.intent, doc.role_scope, doc.title): doc for doc in existing_docs}
+        for item in faq_data["items"]:
+            title = item["questions"][0].capitalize() if item.get("questions") else item["intent"]
+            existing = docs_by_title.get((item["intent"], item["role"], title))
+            if existing is not None:
+                questions = list(dict.fromkeys([*(existing.questions or []), *item.get("questions", [])]))
+                if questions != existing.questions:
+                    existing.questions = questions
+                continue
+            ans = item["answer"]
+            db.add(
+                KnowledgeDoc(
+                    intent=item["intent"],
+                    role_scope=item["role"],
+                    title=title,
+                    questions=item.get("questions", []),
+                    answer=ans,
+                    needs_confirmation="[CẦN XÁC NHẬN]" in ans,
+                    is_approved=True,
+                    dynamic_source=item.get("dynamic_source"),
                 )
+            )
 
         # 8. Notification Templates
         templates = [
