@@ -20,17 +20,17 @@ import {
 } from "lucide-react";
 
 const NAV_ITEMS = [
-  { href: "/can-bo", label: "1. Tổng quan", icon: LayoutDashboard, roles: ["SUPER_ADMIN", "ADMISSION_MANAGER", "REVIEWER", "SUPPORT"] },
-  { href: "/can-bo/hang-doi", label: "2. Hàng đợi duyệt", icon: ListChecks, roles: ["SUPER_ADMIN", "ADMISSION_MANAGER", "REVIEWER"] },
-  { href: "/can-bo/ho-so", label: "3. Tất cả hồ sơ", icon: FileSearch, roles: ["SUPER_ADMIN", "ADMISSION_MANAGER", "REVIEWER", "SUPPORT"] },
-  { href: "/can-bo/phan-cong", label: "4. Phân công", icon: Users, roles: ["SUPER_ADMIN", "ADMISSION_MANAGER"] },
-  { href: "/can-bo/xet-tuyen", label: "5. Xét tuyển & điểm chuẩn", icon: Award, roles: ["SUPER_ADMIN", "ADMISSION_MANAGER"] },
-  { href: "/can-bo/trung-tam-du-lieu", label: "6. Trung tâm dữ liệu", icon: Database, roles: ["SUPER_ADMIN", "ADMISSION_MANAGER"] },
-  { href: "/can-bo/thong-bao", label: "7. Thông báo", icon: Bell, roles: ["SUPER_ADMIN", "ADMISSION_MANAGER", "SUPPORT"] },
-  { href: "/can-bo/ho-tro", label: "8. Hỗ trợ & Kho tri thức", icon: HelpCircle, roles: ["SUPER_ADMIN", "ADMISSION_MANAGER", "SUPPORT"] },
-  { href: "/can-bo/tro-ly", label: "9. Trợ lý cán bộ", icon: Bot, roles: ["SUPER_ADMIN", "ADMISSION_MANAGER", "REVIEWER", "SUPPORT"] },
-  { href: "/can-bo/nguoi-dung", label: "10. Người dùng & phân quyền", icon: ShieldCheck, roles: ["SUPER_ADMIN", "ADMISSION_MANAGER"] },
-  { href: "/can-bo/cau-hinh", label: "11. Nhật ký & cấu hình", icon: Settings, roles: ["SUPER_ADMIN", "ADMISSION_MANAGER", "REVIEWER", "SUPPORT"] },
+  { href: "/can-bo", label: "1. Tổng quan", icon: LayoutDashboard, roles: ["SUPER_ADMIN", "REVIEWER", "SUPPORT"] },
+  { href: "/can-bo/hang-doi", label: "2. Hàng đợi duyệt", icon: ListChecks, roles: ["SUPER_ADMIN", "REVIEWER"] },
+  { href: "/can-bo/ho-so", label: "3. Tất cả hồ sơ", icon: FileSearch, roles: ["SUPER_ADMIN", "REVIEWER", "SUPPORT"] },
+  { href: "/can-bo/phan-cong", label: "4. Phân công", icon: Users, roles: ["SUPER_ADMIN"] },
+  { href: "/can-bo/xet-tuyen", label: "5. Xét tuyển & điểm chuẩn", icon: Award, roles: ["SUPER_ADMIN"] },
+  { href: "/can-bo/trung-tam-du-lieu", label: "6. Trung tâm dữ liệu", icon: Database, roles: ["SUPER_ADMIN"] },
+  { href: "/can-bo/thong-bao", label: "7. Thông báo", icon: Bell, roles: ["SUPER_ADMIN", "SUPPORT"] },
+  { href: "/can-bo/ho-tro", label: "8. Hỗ trợ & Kho tri thức", icon: HelpCircle, roles: ["SUPER_ADMIN", "SUPPORT"] },
+  { href: "/can-bo/tro-ly", label: "9. Trợ lý cán bộ", icon: Bot, roles: ["SUPER_ADMIN", "REVIEWER", "SUPPORT"] },
+  { href: "/can-bo/nguoi-dung", label: "10. Người dùng & phân quyền", icon: ShieldCheck, roles: ["SUPER_ADMIN"] },
+  { href: "/can-bo/cau-hinh", label: "11. Nhật ký & cấu hình", icon: Settings, roles: ["SUPER_ADMIN", "REVIEWER", "SUPPORT"] },
 ];
 
 export default function StaffLayout({ children }: { children: React.ReactNode }) {

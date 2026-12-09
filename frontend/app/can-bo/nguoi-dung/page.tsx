@@ -140,7 +140,6 @@ export default function UsersAndRbacPage() {
         >
           <option value="REVIEWER">REVIEWER (Cán bộ duyệt)</option>
           <option value="SUPPORT">SUPPORT (Cán bộ hỗ trợ)</option>
-          <option value="ADMISSION_MANAGER">ADMISSION_MANAGER (Trưởng ban)</option>
           <option value="SUPER_ADMIN">SUPER_ADMIN (Quản trị)</option>
         </select>
         <div className="flex gap-1">

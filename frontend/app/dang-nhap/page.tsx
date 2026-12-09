@@ -8,7 +8,6 @@ type TabMode = "login" | "register" | "otp" | "reset";
 
 const STAFF_QUICK_ACCOUNTS = [
   { label: "Quản trị (Super Admin)", email: "admin@mda.edu.vn" },
-  { label: "Trưởng ban TS", email: "manager@mda.edu.vn" },
   { label: "Cán bộ duyệt", email: "reviewer1@mda.edu.vn" },
   { label: "Cán bộ hỗ trợ", email: "support@mda.edu.vn" },
 ];
@@ -279,7 +278,7 @@ export default function DangNhapPage() {
             </div>
             <div>
               <label className="block text-xs font-semibold text-slate-500 mb-1">
-                Mã xác thực 2 bước (chỉ dành cho Quản trị/Trưởng ban nếu đã bật)
+                Mã xác thực 2 bước (chỉ dành cho Quản trị nếu đã bật)
               </label>
               <input
                 type="text"

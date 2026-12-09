@@ -42,27 +42,6 @@ ROLE_PERMISSIONS_MATRIX: dict[str, set[str]] = {
         "manage_data_center",
         "backup_restore",
     },
-    "ADMISSION_MANAGER": {
-        "view_transcript_image",
-        "review_approve_update",
-        "review_propose_reject",
-        "review_reject",
-        "manage_quotas_benchmarks",
-        "publish_admission",
-        "import_export_data",
-        "manage_faq_propose",
-        "manage_faq_approve",
-        "manage_staff_l2_l3",
-        "view_audit_logs",
-        "manage_assignments",
-        "send_notifications",
-        "draft_notifications",
-        "manage_tickets",
-        "view_chat_logs",
-        "view_analytics",
-        "view_profiles",
-        "manage_data_center",
-    },
     "REVIEWER": {
         "view_transcript_image",
         "review_approve_update",
@@ -164,7 +143,7 @@ async def get_current_user_context(
         permissions |= ROLE_PERMISSIONS_MATRIX.get(role_code, set())
 
     scopes = [(s.scope_type, s.scope_value) for s in user.user_scopes]
-    if not scopes and ("SUPER_ADMIN" in roles or "ADMISSION_MANAGER" in roles or "AUDITOR" in roles):
+    if not scopes and ("SUPER_ADMIN" in roles or "AUDITOR" in roles):
         scopes = [("ALL", "*")]
 
     await cache_service.set_json(

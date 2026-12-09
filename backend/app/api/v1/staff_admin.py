@@ -230,7 +230,7 @@ async def review_chat_log(chat_id: int, payload: ChatReviewSuggest, ctx: Current
     c.suggested_answer = payload.suggested_answer
     if payload.approve:
         if not ctx.has_permission("manage_faq_approve"):
-            raise HTTPException(status_code=403, detail="Chỉ Trưởng ban tuyển sinh mới có quyền duyệt vào kho tri thức")
+            raise HTTPException(status_code=403, detail="Chỉ Quản trị hệ thống mới có quyền duyệt vào kho tri thức")
         c.approved_for_train = True
         c.needs_review = False
         db.add(
@@ -356,8 +356,8 @@ async def list_staff_users(ctx: CurrentUserContext = Depends(require("manage_sta
 
 @router.post("/users")
 async def create_staff_user(payload: CreateStaffRequest, request: Request, ctx: CurrentUserContext = Depends(require("manage_staff_l2_l3")), db: AsyncSession = Depends(get_db)):
-    if payload.role_code in ("SUPER_ADMIN", "ADMISSION_MANAGER") and not ctx.has_role("SUPER_ADMIN"):
-        raise HTTPException(status_code=403, detail="Chỉ Quản trị hệ thống mới được tạo tài khoản cấp 0-1")
+    if payload.role_code == "SUPER_ADMIN" and not ctx.has_role("SUPER_ADMIN"):
+        raise HTTPException(status_code=403, detail="Chỉ Quản trị hệ thống mới được tạo tài khoản Quản trị")
 
     exists = (await db.execute(select(User).where(User.email == payload.email.lower()))).scalar_one_or_none()
     if exists:
@@ -391,8 +391,8 @@ async def update_staff_user(user_id: int, payload: UpdateUserRoleScope, request:
     if payload.is_locked is not None:
         u.is_locked = payload.is_locked
     if payload.role_code is not None:
-        if payload.role_code in ("SUPER_ADMIN", "ADMISSION_MANAGER") and not ctx.has_role("SUPER_ADMIN"):
-            raise HTTPException(status_code=403, detail="Không có quyền gán vai trò cấp 0-1")
+        if payload.role_code == "SUPER_ADMIN" and not ctx.has_role("SUPER_ADMIN"):
+            raise HTTPException(status_code=403, detail="Không có quyền gán vai trò Quản trị hệ thống")
         role = (await db.execute(select(Role).where(Role.code == payload.role_code))).scalar_one_or_none()
         if role:
             await db.execute(delete(UserRole).where(UserRole.user_id == u.id))
