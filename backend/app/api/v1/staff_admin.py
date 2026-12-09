@@ -402,6 +402,9 @@ async def update_staff_user(user_id: int, payload: UpdateUserRoleScope, request:
         db.add(UserScope(user_id=u.id, scope_type=payload.scope_type, scope_value=payload.scope_value or "*"))
     await write_audit_log(db, actor_id=ctx.user.id, actor_email=ctx.user.email or "", action="UPDATE_STAFF_USER", resource_type="user", resource_id=str(user_id), request=request)
     await db.commit()
+    from app.core.cache import cache_service
+
+    await cache_service.delete_prefix(f"rbac:ctx:{user_id}")
     return {"message": "Đã cập nhật người dùng"}
 
 
@@ -477,4 +480,7 @@ async def update_system_config(payload: SystemConfigUpdate, request: Request, ct
             db.add(SystemSetting(key="ai_advanced_enabled", value={"enabled": payload.ai_advanced_enabled}))
     await write_audit_log(db, actor_id=ctx.user.id, actor_email=ctx.user.email or "", action="UPDATE_SYSTEM_CONFIG", resource_type="system", resource_id="config", request=request)
     await db.commit()
+    from app.core.cache import cache_service
+
+    await cache_service.delete_prefix("config:")
     return {"message": "Đã lưu cấu hình hệ thống"}

@@ -37,7 +37,16 @@ async def process_ocr_job(job_id: int) -> None:
         await db.commit()
 
         try:
-            raw_bytes = storage_service.get_bytes(doc.object_key)
+            try:
+                raw_bytes = storage_service.get_bytes(doc.object_key)
+            except FileNotFoundError:
+                from app.models.operations import StoredFileBlob
+
+                blob_row = await db.get(StoredFileBlob, doc.object_key)
+                if not blob_row:
+                    raise
+                raw_bytes = blob_row.data
+                storage_service.put_bytes(doc.object_key, raw_bytes, content_type=blob_row.content_type)
             # Handle PDF -> JPG page extraction (pypdfium2) and EXIF orientation transpose
             try:
                 image_bytes = normalize_document_to_jpeg(raw_bytes)
@@ -49,6 +58,18 @@ async def process_ocr_job(job_id: int) -> None:
                     storage_service.put_bytes(doc.object_key, image_bytes, content_type="image/jpeg")
             except Exception:
                 image_bytes = raw_bytes
+
+            from app.core.config import settings as app_settings
+
+            if app_settings.is_postgres and not doc.object_key.startswith("real25/"):
+                from app.models.operations import StoredFileBlob
+
+                blob = await db.get(StoredFileBlob, doc.object_key)
+                if blob:
+                    blob.data = image_bytes
+                    blob.content_type = "image/jpeg"
+                else:
+                    db.add(StoredFileBlob(object_key=doc.object_key, content_type="image/jpeg", data=image_bytes))
 
             doc.phash = compute_image_phash(image_bytes)
 
@@ -104,6 +125,9 @@ async def process_ocr_job(job_id: int) -> None:
             job.elapsed_ms = result.elapsed_ms
             job.finished_at = datetime.now(timezone.utc)
             await db.commit()
+            from app.core.cache import cache_service
+
+            await cache_service.delete_prefix("staff:")
         except Exception as exc:
             job.status = "failed"
             job.error_msg = str(exc)

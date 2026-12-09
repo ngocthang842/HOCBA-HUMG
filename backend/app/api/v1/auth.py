@@ -356,19 +356,29 @@ async def get_me(ctx: CurrentUserContext = Depends(get_current_user_context)):
 
 @router.post("/2fa/setup")
 async def setup_2fa(ctx: CurrentUserContext = Depends(get_current_user_context), db: AsyncSession = Depends(get_db)):
+    from app.core.cache import cache_service
+
+    u = await db.get(User, ctx.user.id)
+    if not u:
+        raise HTTPException(status_code=404, detail="Không tìm thấy người dùng")
     secret = generate_totp_secret()
-    ctx.user.totp_secret = secret
+    u.totp_secret = secret
     await db.commit()
+    await cache_service.delete_prefix(f"rbac:ctx:{ctx.user.id}")
     return {
         "secret": secret,
-        "otpauth_uri": get_totp_uri(secret, ctx.user.email or f"user_{ctx.user.id}@mda.edu.vn"),
+        "otpauth_uri": get_totp_uri(secret, u.email or f"user_{u.id}@mda.edu.vn"),
     }
 
 
 @router.post("/2fa/enable")
 async def enable_2fa(payload: TotpVerifyPayload, ctx: CurrentUserContext = Depends(get_current_user_context), db: AsyncSession = Depends(get_db)):
-    if not ctx.user.totp_secret or not verify_totp(ctx.user.totp_secret, payload.code):
+    from app.core.cache import cache_service
+
+    u = await db.get(User, ctx.user.id)
+    if not u or not u.totp_secret or not verify_totp(u.totp_secret, payload.code):
         raise HTTPException(status_code=400, detail="Mã OTP 2FA không đúng")
-    ctx.user.totp_enabled = True
+    u.totp_enabled = True
     await db.commit()
+    await cache_service.delete_prefix(f"rbac:ctx:{ctx.user.id}")
     return {"message": "Đã bật xác thực 2 bước (2FA)"}

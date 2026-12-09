@@ -1,9 +1,29 @@
+import asyncio
 import mimetypes
 from fastapi import APIRouter, HTTPException, Query, Request, Response
+from sqlalchemy import select
 
+from app.core.config import settings
 from app.core.storage import storage_service, validate_image_bytes
+from app.db.session import AsyncSessionLocal
+from app.models.operations import StoredFileBlob
 
 router = APIRouter(prefix="/storage", tags=["Storage"])
+
+
+async def _persist_blob_to_db(object_key: str, data: bytes, content_type: str) -> None:
+    """Sao lưu bất đồng bộ ảnh người dùng tải lên vào Database để không mất khi container Cloud khởi động lại."""
+    try:
+        async with AsyncSessionLocal() as db:
+            row = await db.get(StoredFileBlob, object_key)
+            if row:
+                row.data = data
+                row.content_type = content_type
+            else:
+                db.add(StoredFileBlob(object_key=object_key, content_type=content_type, data=data))
+            await db.commit()
+    except Exception:
+        pass
 
 
 @router.put("/upload/{object_key:path}")
@@ -29,6 +49,8 @@ async def upload_local_signed(
             raise HTTPException(status_code=400, detail=str(exc))
 
     storage_service.put_bytes(object_key, body, content_type=content_type)
+    if settings.is_postgres and not object_key.startswith("real25/"):
+        asyncio.create_task(_persist_blob_to_db(object_key, body, content_type))
     return {"object_key": object_key, "size": len(body), "content_type": content_type}
 
 
@@ -43,7 +65,19 @@ async def get_local_signed(
     try:
         data = storage_service.get_bytes(object_key)
     except FileNotFoundError:
-        raise HTTPException(status_code=404, detail="Không tìm thấy tệp")
+        # Khôi phục tự động từ PostgreSQL nếu container Hugging Face vừa khởi động lại
+        async with AsyncSessionLocal() as db:
+            row = (
+                await db.execute(select(StoredFileBlob).where(StoredFileBlob.object_key == object_key))
+            ).scalar_one_or_none()
+        if not row:
+            raise HTTPException(status_code=404, detail="Không tìm thấy tệp")
+        data = row.data
+        storage_service.put_bytes(object_key, data, content_type=row.content_type)
 
     ctype, _ = mimetypes.guess_type(object_key)
-    return Response(content=data, media_type=ctype or "application/octet-stream")
+    return Response(
+        content=data,
+        media_type=ctype or "application/octet-stream",
+        headers={"Cache-Control": "private, max-age=300"},
+    )

@@ -14,18 +14,39 @@ interface BboxMiniCropProps {
   className?: string;
 }
 
+const _IMAGE_CACHE = new Map<string, Promise<HTMLImageElement>>();
+
+function loadCachedImage(src: string): Promise<HTMLImageElement> {
+  const existing = _IMAGE_CACHE.get(src);
+  if (existing) return existing;
+
+  const promise = new Promise<HTMLImageElement>((resolve, reject) => {
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.onload = () => resolve(img);
+    img.onerror = (err) => {
+      _IMAGE_CACHE.delete(src);
+      reject(err);
+    };
+    img.src = src;
+  });
+
+  _IMAGE_CACHE.set(src, promise);
+  return promise;
+}
+
 /**
- * Vẽ trực tiếp ô ảnh cắt mini trên <canvas> từ ảnh học bạ gốc theo bbox chuẩn hóa (+ đệm 3px)
- * để thí sinh / cán bộ đối chiếu 1:1 ngay cạnh ô điểm (tốn 0 dung lượng lưu trữ thêm).
+ * Vẽ ô ảnh cắt mini sắc nét chuẩn Retina (giữ nguyên tỷ lệ khung gốc, không kéo giãn ngang)
+ * ngay cạnh ô nhập điểm để thí sinh / cán bộ đối chiếu nhanh 1:1.
  */
 export function BboxMiniCrop({
   imageUrl,
   bbox,
-  width = 76,
-  height = 30,
-  paddingPx = 3,
+  width = 42,
+  height = 22,
+  paddingPx = 4,
   onClick,
-  title = "Bấm để xem vị trí trên ảnh học bạ",
+  title = "Bấm để gióng vị trí trên ảnh học bạ gốc",
   className = "",
 }: BboxMiniCropProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -34,26 +55,53 @@ export function BboxMiniCrop({
     const canvas = canvasRef.current;
     if (!canvas || !imageUrl || !bbox || bbox.length !== 4) return;
 
-    const img = new Image();
-    img.crossOrigin = "anonymous";
-    img.onload = () => {
-      const ctx = canvas.getContext("2d");
-      if (!ctx) return;
+    let cancelled = false;
+    const fullSrc = resolveBackendUrl(imageUrl);
 
-      const [nx, ny, nw, nh] = bbox;
-      const sx = Math.max(0, nx * img.naturalWidth - paddingPx);
-      const sy = Math.max(0, ny * img.naturalHeight - paddingPx);
-      const sw = Math.min(img.naturalWidth - sx, nw * img.naturalWidth + paddingPx * 2);
-      const sh = Math.min(img.naturalHeight - sy, nh * img.naturalHeight + paddingPx * 2);
+    loadCachedImage(fullSrc)
+      .then((img) => {
+        if (cancelled || !canvasRef.current) return;
+        const dpr = typeof window !== "undefined" ? Math.min(window.devicePixelRatio || 1, 3) : 2;
+        const cw = Math.round(width * dpr);
+        const ch = Math.round(height * dpr);
+        if (canvas.width !== cw) canvas.width = cw;
+        if (canvas.height !== ch) canvas.height = ch;
 
-      ctx.clearRect(0, 0, width, height);
-      ctx.fillStyle = "#f8fafc";
-      ctx.fillRect(0, 0, width, height);
-      if (sw > 0 && sh > 0) {
-        ctx.drawImage(img, sx, sy, sw, sh, 0, 0, width, height);
-      }
+        const ctx = canvas.getContext("2d");
+        if (!ctx) return;
+
+        const [nx, ny, nw, nh] = bbox;
+        const rawW = nw * img.naturalWidth;
+        const rawH = nh * img.naturalHeight;
+        const padX = Math.max(paddingPx, rawW * 0.24);
+        const padY = Math.max(paddingPx, rawH * 0.26);
+
+        const sx = Math.max(0, nx * img.naturalWidth - padX);
+        const sy = Math.max(0, ny * img.naturalHeight - padY);
+        const sw = Math.min(img.naturalWidth - sx, rawW + padX * 2);
+        const sh = Math.min(img.naturalHeight - sy, rawH + padY * 2);
+
+        ctx.clearRect(0, 0, cw, ch);
+        ctx.fillStyle = "#f8fafc";
+        ctx.fillRect(0, 0, cw, ch);
+
+        if (sw > 0 && sh > 0) {
+          ctx.imageSmoothingEnabled = true;
+          ctx.imageSmoothingQuality = "high";
+          // Giữ đúng tỷ lệ gốc (object-contain) để chữ số không bị phình to / méo ngang
+          const scale = Math.min(cw / sw, ch / sh);
+          const dw = sw * scale;
+          const dh = sh * scale;
+          const dx = (cw - dw) / 2;
+          const dy = (ch - dh) / 2;
+          ctx.drawImage(img, sx, sy, sw, sh, dx, dy, dw, dh);
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
     };
-    img.src = resolveBackendUrl(imageUrl);
   }, [imageUrl, bbox, width, height, paddingPx]);
 
   if (!imageUrl || !bbox || bbox.length !== 4) {
@@ -63,11 +111,10 @@ export function BboxMiniCrop({
   return (
     <canvas
       ref={canvasRef}
-      width={width}
-      height={height}
+      style={{ width: `${width}px`, height: `${height}px` }}
       onClick={onClick}
       title={title}
-      className={`rounded border border-slate-300 bg-slate-50 cursor-pointer hover:ring-2 hover:ring-primary transition ${className}`}
+      className={`shrink-0 rounded border border-slate-300/90 bg-slate-50 shadow-2xs cursor-pointer hover:border-primary hover:ring-2 hover:ring-primary/25 transition ${className}`}
     />
   );
 }

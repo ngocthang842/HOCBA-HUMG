@@ -12,6 +12,7 @@ import {
   calcAllCombinations,
   calcCombinationScore,
   calcSubjectAverages,
+  COMBINATION_SUBJECTS,
   getProbabilityLabel,
   pickBestComboForMajor,
   SUBJECT_NAMES,
@@ -126,7 +127,19 @@ export default function CandidateWizardPage() {
   const [activeHighlight, setActiveHighlight] = useState<number[] | null>(null);
   const imageContainerRef = useRef<HTMLDivElement | null>(null);
   const [localScores, setLocalScores] = useState<
-    Record<number, Record<string, { cn: string; needs_check?: boolean; is_edited?: boolean; cell_bbox?: number[] | null }>>
+    Record<
+      number,
+      Record<
+        string,
+        {
+          cn: string;
+          original_cn?: number | null;
+          needs_check?: boolean;
+          is_edited?: boolean;
+          cell_bbox?: number[] | null;
+        }
+      >
+    >
   >({ 10: {}, 11: {}, 12: {} });
 
   // Step 3 state
@@ -196,7 +209,8 @@ export default function CandidateWizardPage() {
     for (const s of prof.scores || []) {
       scoreMap[s.grade_level] = scoreMap[s.grade_level] || {};
       scoreMap[s.grade_level][s.subject_code] = {
-        cn: s.cn != null ? String(s.cn) : "",
+        cn: s.cn != null ? Number(s.cn).toFixed(1) : "",
+        original_cn: s.original_cn != null ? Number(s.original_cn) : null,
         needs_check: s.needs_check,
         is_edited: s.is_edited,
         cell_bbox: s.cell_bbox,
@@ -426,6 +440,12 @@ export default function CandidateWizardPage() {
     return list.slice(0, 5);
   }, [majors, subjectAvgs, form]);
 
+  function formatComboSubjects(code: string): string {
+    const subs = COMBINATION_SUBJECTS[code];
+    if (!subs) return code;
+    return subs.map((s) => SUBJECT_NAMES[s] || s).join(", ");
+  }
+
   function addWishByMajor(majorCode: string) {
     const m = majors.find((x) => x.code === majorCode);
     if (!m) return;
@@ -442,6 +462,36 @@ export default function CandidateWizardPage() {
     const defaultCombo = best?.combo_code || m.combos?.[0] || "A00";
     dirtyRef.current = true;
     setWishes((prev) => [...prev, { major_code: majorCode, combo_code: defaultCombo }]);
+  }
+
+  function addNextWishRow() {
+    const chosen = new Set(wishes.map((w) => w.major_code));
+    const candidate =
+      recommendedMajors.find((m) => !chosen.has(m.code)) ||
+      majors.find((m) => !chosen.has(m.code));
+    if (!candidate) return;
+    addWishByMajor(candidate.code);
+  }
+
+  function changeWishMajor(idx: number, majorCode: string) {
+    const m = majors.find((x) => x.code === majorCode);
+    if (!m) return;
+    const best = pickBestComboForMajor(
+      m.combos || [],
+      subjectAvgs,
+      form.priority_area,
+      form.priority_group,
+      form.conduct_10,
+      form.conduct_11,
+      form.conduct_12
+    );
+    const defaultCombo = best?.combo_code || m.combos?.[0] || "A00";
+    dirtyRef.current = true;
+    setWishes((prev) =>
+      prev.map((item, i) =>
+        i === idx ? { major_code: majorCode, combo_code: defaultCombo } : item
+      )
+    );
   }
 
   function moveWish(idx: number, dir: -1 | 1) {
@@ -801,51 +851,84 @@ export default function CandidateWizardPage() {
         </div>
       )}
 
-      {/* BƯỚC 2: HỌC BẠ (ĐỐI CHIẾU 2 TẦNG BẰNG Ô ẢNH CẮT MINI <canvas>) */}
+      {/* BƯỚC 2: HỌC BẠ (PHONG CÁCH SPLIT-VIEW ĐỒNG BỘ + Ô ẢNH CẮT NHỎ GỌN SẮC NÉT) */}
       {step === 2 && (
-        <div className="space-y-4">
-          {/* 3 thẻ Lớp 10 / Lớp 11 / Lớp 12 */}
-          <div className="grid md:grid-cols-3 gap-4">
+        <div className="bg-white rounded-xl border-2 border-primary/80 shadow-sm overflow-hidden">
+          {/* Thanh tiêu đề xanh đậm đồng bộ với Bước 3 */}
+          <div className="bg-primary text-white px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
+            <span className="font-bold text-xs sm:text-sm uppercase tracking-wide">
+              2. Kết quả học tập THPT (Tải ảnh Học bạ Lớp 10, Lớp 11, Lớp 12 &amp; Đối chiếu)
+            </span>
+            <span className="text-[11px] text-blue-100">
+              Tự động điền điểm &amp; đính kèm ô ảnh cắt gốc ngay cạnh từng ô điểm
+            </span>
+          </div>
+
+          {/* 3 thẻ trạng thái & tải ảnh Lớp 10 / Lớp 11 / Lớp 12 */}
+          <div className="p-3.5 bg-sky-50/70 border-b border-sky-100 grid grid-cols-1 md:grid-cols-3 gap-3">
             {[10, 11, 12].map((g) => {
               const doc = (profile?.documents || []).find((d: any) => d.grade_level === g);
               const isReading = readingGrade === g;
+              const isSelected = activeGrade === g;
               return (
                 <div
                   key={g}
                   onClick={() => setActiveGrade(g)}
-                  className={`p-4 rounded-2xl border bg-white cursor-pointer transition ${
-                    activeGrade === g
-                      ? "border-primary ring-2 ring-primary/20 shadow-sm"
-                      : "border-slate-200 hover:border-slate-300"
+                  className={`p-3 rounded-xl border cursor-pointer transition flex flex-col justify-between gap-2 ${
+                    isSelected
+                      ? "border-2 border-primary bg-white shadow-sm ring-2 ring-sky-200/70"
+                      : "border-slate-200 bg-white/85 hover:bg-white hover:border-slate-300"
                   }`}
                 >
-                  <div className="flex items-center justify-between">
-                    <div className="font-bold text-primary-dark">Học bạ Lớp {g}</div>
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className={`font-bold text-sm ${isSelected ? "text-primary" : "text-slate-800"}`}>
+                        Học bạ Lớp {g}
+                      </div>
+                      <div className="text-[11px] text-slate-500 truncate mt-0.5">
+                        {doc?.image_url ? (
+                          <span>
+                            {doc.detected_name || "Đã nhận diện"}
+                            {doc.detected_class ? (
+                              <span className="text-emerald-700 font-semibold"> · Lớp {doc.detected_class} ✓</span>
+                            ) : null}
+                          </span>
+                        ) : doc?.manual_entry ? (
+                          <span className="text-amber-700 font-medium">Chế độ tự nhập điểm</span>
+                        ) : (
+                          <span>Chưa tải tệp học bạ</span>
+                        )}
+                      </div>
+                    </div>
+
                     {doc?.image_url ? (
-                      <span className="text-xs px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-medium">
+                      <span className="shrink-0 text-[11px] px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-semibold">
                         Đã tải ảnh
                       </span>
                     ) : doc?.manual_entry ? (
-                      <span className="text-xs px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-medium">
-                        Đang nhập tay
+                      <span className="shrink-0 text-[11px] px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-semibold">
+                        Nhập tay
                       </span>
                     ) : (
-                      <span className="text-xs px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">
-                        Chưa có ảnh
+                      <span className="shrink-0 text-[11px] px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">
+                        Chưa có
                       </span>
                     )}
                   </div>
 
                   {isReading ? (
-                    <div className="mt-3 py-3 px-3 rounded-xl bg-primary-light text-primary text-xs font-semibold flex items-center gap-2">
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                      <span>Đang đọc học bạ...</span>
+                    <div className="py-1.5 px-2.5 rounded-lg bg-primary-light text-primary text-xs font-semibold flex items-center gap-2">
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      <span>Đang đọc học bạ Lớp {g}...</span>
                     </div>
                   ) : (
-                    <div className="mt-3 flex flex-wrap items-center gap-2">
-                      <label className="inline-flex items-center gap-1.5 bg-primary hover:bg-primary-dark text-white text-xs font-semibold px-3 py-2 rounded-lg cursor-pointer transition">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <label
+                        onClick={(e) => e.stopPropagation()}
+                        className="inline-flex items-center gap-1.5 bg-primary hover:bg-primary-dark text-white text-[11px] font-semibold px-2.5 py-1.5 rounded-lg cursor-pointer transition"
+                      >
                         <FileUp className="w-3.5 h-3.5" />
-                        <span>{doc?.image_url ? "Tải ảnh khác" : "Tải ảnh học bạ"}</span>
+                        <span>{doc?.image_url ? "Đổi ảnh khác" : "Tải ảnh học bạ"}</span>
                         <input
                           type="file"
                           accept="image/jpeg,image/png,image/webp,application/pdf"
@@ -863,7 +946,7 @@ export default function CandidateWizardPage() {
                             e.stopPropagation();
                             handleEnableManual(g);
                           }}
-                          className="text-xs px-3 py-2 rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-50"
+                          className="text-[11px] px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 font-medium"
                         >
                           Nhập tay
                         </button>
@@ -877,11 +960,11 @@ export default function CandidateWizardPage() {
 
           {/* Thông báo thân thiện nếu lệch họ tên / nhầm lớp */}
           {profile?.alerts?.length > 0 && (
-            <div className="space-y-2">
+            <div className="px-4 pt-3 space-y-1.5">
               {profile.alerts.map((al: any, idx: number) => (
                 <div
                   key={idx}
-                  className="p-3.5 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 text-sm flex items-center gap-2"
+                  className="px-3 py-2 rounded-lg bg-amber-50 border border-amber-300 text-amber-900 text-xs flex items-center gap-2"
                 >
                   <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
                   <span>{al.message}</span>
@@ -890,43 +973,45 @@ export default function CandidateWizardPage() {
             </div>
           )}
 
-          {/* Banner hướng dẫn tự điền */}
-          <div className="p-3.5 rounded-xl bg-blue-50 border border-blue-200 text-primary-dark text-sm font-medium">
-            Hệ thống đã tự điền điểm, bạn vui lòng kiểm tra lại từng ô bên dưới. Ngay cạnh mỗi ô điểm là ảnh cắt trực tiếp từ học bạ để bạn đối chiếu nhanh!
-          </div>
-
-          {/* Bố cục 2 cột: Trái Ảnh học bạ (Tầng 2) | Phải Bảng điểm có ô ảnh cắt mini (Tầng 1) */}
-          <div className="grid lg:grid-cols-12 gap-5">
-            {/* Cột trái: Ảnh học bạ gốc */}
-            <div className="lg:col-span-5 bg-white rounded-2xl border border-slate-200 p-4 shadow-sm flex flex-col">
-              <div className="flex items-center justify-between mb-3">
-                <span className="font-bold text-sm text-primary-dark">
-                  Ảnh học bạ Lớp {activeGrade}
+          {/* SPLIT-VIEW: TRÁI (5 cột) ẢNH GỐC ĐỐI CHIẾU | PHẢI (7 cột) BẢNG ĐIỂM CN 3 LỚP */}
+          <div className="p-4 grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+            {/* Khung trái: Ảnh học bạ gốc + thanh đối chiếu Họ tên & Lớp nhỏ gọn */}
+            <div className="lg:col-span-5 bg-slate-100 rounded-xl border border-slate-300 p-3 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-bold text-xs text-slate-800 truncate">
+                  Ảnh gốc đối chiếu: Học bạ Lớp {activeGrade}
+                  {activeDoc?.detected_class ? ` (${activeDoc.detected_class})` : ""}
                 </span>
-                <div className="flex items-center gap-1.5">
+                <div className="flex items-center gap-1 shrink-0">
                   <button
                     type="button"
                     onClick={() => setZoom((z) => Math.max(0.8, Number((z - 0.2).toFixed(2))))}
-                    className="p-1.5 rounded border border-slate-200 hover:bg-slate-100"
+                    className="p-1 rounded border border-slate-300 bg-white hover:bg-slate-50"
                     title="Thu nhỏ"
                   >
-                    <ZoomOut className="w-4 h-4" />
+                    <ZoomOut className="w-3.5 h-3.5" />
                   </button>
-                  <span className="text-xs font-mono w-12 text-center">{Math.round(zoom * 100)}%</span>
+                  <span className="text-[11px] font-mono w-10 text-center text-slate-700">
+                    {Math.round(zoom * 100)}%
+                  </span>
                   <button
                     type="button"
                     onClick={() => setZoom((z) => Math.min(2.2, Number((z + 0.2).toFixed(2))))}
-                    className="p-1.5 rounded border border-slate-200 hover:bg-slate-100"
+                    className="p-1 rounded border border-slate-300 bg-white hover:bg-slate-50"
                     title="Phóng to"
                   >
-                    <ZoomIn className="w-4 h-4" />
+                    <ZoomIn className="w-3.5 h-3.5" />
                   </button>
                 </div>
               </div>
 
+              <div className="text-[11px] text-slate-500">
+                Bấm vào ô điểm hoặc ảnh cắt nhỏ bên phải để gióng dòng trên trang học bạ
+              </div>
+
               <div
                 ref={imageContainerRef}
-                className="flex-1 max-h-[640px] overflow-auto rounded-xl border border-slate-200 bg-slate-100 p-2"
+                className="max-h-[540px] overflow-auto rounded-lg border border-slate-300 bg-white p-1.5 shadow-inner"
               >
                 {activeDoc?.image_url ? (
                   <div
@@ -940,7 +1025,7 @@ export default function CandidateWizardPage() {
                     />
                     {activeHighlight && (
                       <div
-                        className="absolute border-2 border-accent bg-accent/20 rounded pointer-events-none"
+                        className="absolute border-2 border-emerald-500 bg-emerald-400/20 rounded pointer-events-none shadow-sm"
                         style={{
                           left: `${activeHighlight[0] * 100}%`,
                           top: `${activeHighlight[1] * 100}%`,
@@ -951,34 +1036,42 @@ export default function CandidateWizardPage() {
                     )}
                   </div>
                 ) : (
-                  <div className="h-72 flex items-center justify-center text-xs text-slate-500 text-center px-4">
-                    Hãy chọn &ldquo;Tải ảnh học bạ&rdquo; ở thẻ Lớp {activeGrade} phía trên để xem ảnh và tự động điền điểm.
+                  <div className="h-64 flex items-center justify-center text-xs text-slate-500 text-center px-4">
+                    Hãy bấm &ldquo;Tải ảnh học bạ&rdquo; ở thẻ Lớp {activeGrade} phía trên để xem ảnh đối chiếu và tự động điền điểm.
                   </div>
                 )}
               </div>
 
-              {/* Đối chiếu nhanh Họ tên & Lớp bằng ảnh cắt mini */}
+              {/* Thanh đối chiếu nhanh Họ tên & Lớp gọn gàng trên 1 hàng */}
               {activeDoc?.image_url && (
-                <div className="mt-3 pt-3 border-t border-slate-200 grid grid-cols-2 gap-3 text-xs">
-                  <div className="space-y-1">
-                    <div className="text-slate-500">Họ tên trên trang Lớp {activeGrade}:</div>
-                    <div className="font-semibold text-slate-800">{activeDoc.detected_name || form.full_name}</div>
+                <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 text-[11px]">
+                  <div className="sm:col-span-7 bg-white rounded-lg border border-slate-200 px-2.5 py-1.5 flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="text-[10px] text-slate-500">Họ tên trên trang:</div>
+                      <div className="font-bold text-slate-800 truncate">
+                        {activeDoc.detected_name || form.full_name || "—"}
+                      </div>
+                    </div>
                     <BboxMiniCrop
                       imageUrl={activeDoc.image_url}
                       bbox={activeDoc.student_name_bbox}
-                      width={150}
-                      height={32}
+                      width={88}
+                      height={22}
                       onClick={() => focusRegionOnImage(activeDoc.student_name_bbox)}
                     />
                   </div>
-                  <div className="space-y-1">
-                    <div className="text-slate-500">Lớp ghi trên trang:</div>
-                    <div className="font-semibold text-slate-800">{activeDoc.detected_class || `Lớp ${activeGrade}`}</div>
+                  <div className="sm:col-span-5 bg-white rounded-lg border border-slate-200 px-2.5 py-1.5 flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="text-[10px] text-slate-500">Lớp trên trang:</div>
+                      <div className="font-bold text-slate-800 truncate">
+                        {activeDoc.detected_class || `Lớp ${activeGrade}`}
+                      </div>
+                    </div>
                     <BboxMiniCrop
                       imageUrl={activeDoc.image_url}
                       bbox={activeDoc.class_bbox}
-                      width={90}
-                      height={32}
+                      width={46}
+                      height={22}
                       onClick={() => focusRegionOnImage(activeDoc.class_bbox)}
                     />
                   </div>
@@ -986,96 +1079,107 @@ export default function CandidateWizardPage() {
               )}
             </div>
 
-            {/* Cột phải: Bảng 13 môn x 3 lớp + Ảnh cắt mini cạnh ô điểm + cột ĐTB */}
-            <div className="lg:col-span-7 bg-white rounded-2xl border border-slate-200 p-4 shadow-sm overflow-x-auto">
-              <div className="flex items-center justify-between mb-3">
-                <h3 className="font-bold text-sm text-primary-dark">
-                  Bảng điểm cả năm 13 môn (kèm ảnh cắt đối chiếu Lớp {activeGrade})
-                </h3>
-                <span className="text-[11px] text-slate-500">
-                  Viền vàng: Vui lòng kiểm tra lại ô này
+            {/* Khung phải: Bảng điểm Cả năm (CN) 3 năm theo đúng bố cục mẫu chuẩn + ảnh cắt nhỏ gọn */}
+            <div className="lg:col-span-7 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="text-xs font-bold text-primary uppercase tracking-wide">
+                  Bảng điểm Cả năm (CN) tự động điền — Bạn có thể bấm sửa nếu ảnh bị mờ
+                </div>
+                <span className="text-[11px] px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200">
+                  Mọi ô chỉnh sửa sẽ được gắn nhãn để Cán bộ tuyển sinh đối chiếu nhanh
                 </span>
               </div>
 
-              <table className="w-full text-xs md:text-sm border-collapse">
-                <thead>
-                  <tr className="bg-slate-100 text-slate-700">
-                    <th className="py-2.5 px-2.5 text-left rounded-tl-lg">Môn học</th>
-                    <th className="py-2.5 px-2 text-center">Ảnh gốc L{activeGrade}</th>
-                    <th className="py-2.5 px-2 text-center">Lớp 10</th>
-                    <th className="py-2.5 px-2 text-center">Lớp 11</th>
-                    <th className="py-2.5 px-2 text-center">Lớp 12</th>
-                    <th className="py-2.5 px-2 text-center rounded-tr-lg">ĐTB</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-200">
-                  {SUBJECT_ORDER.map((subj) => {
-                    const activeCell = localScores[activeGrade]?.[subj];
-                    return (
-                      <tr key={subj} className="hover:bg-slate-50">
-                        <td className="py-2 px-2.5 font-medium text-slate-800">
+              <div className="overflow-x-auto rounded-xl border border-slate-300 shadow-sm">
+                <table className="w-full text-xs border-collapse">
+                  <thead>
+                    <tr className="bg-primary text-white">
+                      <th className="py-2.5 px-3 text-left font-bold">Môn học</th>
+                      <th className="py-2.5 px-2 text-center font-bold">Điểm CN Lớp 10</th>
+                      <th className="py-2.5 px-2 text-center font-bold">Điểm CN Lớp 11</th>
+                      <th className="py-2.5 px-2 text-center font-bold">Điểm CN Lớp 12</th>
+                      <th className="py-2.5 px-2.5 text-center font-bold bg-primary-dark">Điểm TB Môn</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200 bg-white">
+                    {SUBJECT_ORDER.map((subj) => (
+                      <tr key={subj} className="hover:bg-sky-50/40 transition">
+                        <td className="py-2 px-3 font-semibold text-slate-800 bg-sky-50/35">
                           {SUBJECT_NAMES[subj]}
-                        </td>
-                        <td className="py-1.5 px-2 text-center">
-                          <div className="inline-flex justify-center">
-                            <BboxMiniCrop
-                              imageUrl={activeDoc?.image_url}
-                              bbox={activeCell?.cell_bbox}
-                              width={68}
-                              height={28}
-                              onClick={() => focusRegionOnImage(activeCell?.cell_bbox)}
-                            />
-                          </div>
                         </td>
                         {[10, 11, 12].map((g) => {
                           const cell = localScores[g]?.[subj];
                           const docG = (profile?.documents || []).find((d: any) => d.grade_level === g);
+                          const hasVal = Boolean(cell?.cn !== undefined && String(cell.cn).trim() !== "");
+                          const showOrigDiff =
+                            cell?.is_edited &&
+                            cell?.original_cn != null &&
+                            hasVal &&
+                            Math.abs(Number(String(cell.cn).replace(",", ".")) - Number(cell.original_cn)) > 0.01;
                           return (
-                            <td key={g} className="py-1.5 px-1.5 text-center">
-                              <div className="relative inline-flex items-center">
-                                <input
-                                  type="number"
-                                  step="0.1"
-                                  min="0"
-                                  max="10"
-                                  value={cell?.cn ?? ""}
-                                  title={cell?.needs_check ? "Vui lòng kiểm tra lại ô này" : ""}
-                                  onFocus={() => {
-                                    setActiveGrade(g);
-                                    if (docG?.image_url && cell?.cell_bbox) {
-                                      focusRegionOnImage(cell.cell_bbox);
-                                    }
-                                  }}
-                                  onChange={(e) => handleScoreChange(g, subj, e.target.value)}
-                                  placeholder="—"
-                                  className={`w-16 text-center px-1.5 py-1 rounded-lg border text-sm transition ${
-                                    cell?.needs_check
-                                      ? "border-2 border-amber-400 bg-amber-50 font-semibold"
-                                      : "border-slate-300 focus:border-primary"
-                                  }`}
-                                />
-                                {cell?.is_edited && (
-                                  <span title="Đã chỉnh sửa" className="ml-1 text-primary">
-                                    <Pencil className="w-3 h-3" />
+                            <td key={g} className="py-1.5 px-1.5 text-center align-middle">
+                              <div className="inline-flex flex-col items-center">
+                                <div className="inline-flex items-center justify-center gap-1.5">
+                                  <BboxMiniCrop
+                                    imageUrl={docG?.image_url}
+                                    bbox={cell?.cell_bbox}
+                                    width={36}
+                                    height={20}
+                                    onClick={() => {
+                                      setActiveGrade(g);
+                                      focusRegionOnImage(cell?.cell_bbox);
+                                    }}
+                                  />
+                                  <input
+                                    type="number"
+                                    step="0.1"
+                                    min="0"
+                                    max="10"
+                                    value={cell?.cn ?? ""}
+                                    onFocus={() => {
+                                      setActiveGrade(g);
+                                      if (docG?.image_url && cell?.cell_bbox) {
+                                        focusRegionOnImage(cell.cell_bbox);
+                                      }
+                                    }}
+                                    onChange={(e) => handleScoreChange(g, subj, e.target.value)}
+                                    placeholder="—"
+                                    className={`w-14 text-center font-mono font-bold py-1 px-1 rounded border text-xs transition focus:outline-none focus:border-primary ${
+                                      showOrigDiff
+                                        ? "border-amber-500 bg-amber-50 text-amber-900"
+                                        : hasVal
+                                        ? "border-emerald-300 bg-emerald-50/40 text-slate-800"
+                                        : "border-slate-200 bg-slate-50/60 text-slate-500 font-normal"
+                                    }`}
+                                  />
+                                </div>
+                                {showOrigDiff && (
+                                  <span className="text-[10px] text-amber-700 font-semibold mt-0.5 inline-flex items-center gap-0.5">
+                                    <Pencil className="w-2.5 h-2.5" />
+                                    <span>Bản đọc: {Number(cell.original_cn).toFixed(1)}</span>
                                   </span>
                                 )}
                               </div>
                             </td>
                           );
                         })}
-                        <td className="py-2 px-2 text-center font-bold text-primary">
-                          {subjectAvgs[subj] !== undefined ? subjectAvgs[subj].toFixed(2) : "—"}
+                        <td className="py-2 px-2.5 text-center font-extrabold font-mono bg-slate-50 whitespace-nowrap">
+                          {subjectAvgs[subj] !== undefined ? (
+                            <span className="text-red-600">{subjectAvgs[subj].toFixed(2)} điểm</span>
+                          ) : (
+                            <span className="text-slate-400 font-normal">—</span>
+                          )}
                         </td>
                       </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
 
-              <div className="mt-5 flex justify-between">
+              <div className="pt-2 flex justify-between items-center">
                 <button
                   onClick={() => setStep(1)}
-                  className="px-4 py-2 rounded-xl border border-slate-300 text-sm font-medium"
+                  className="px-4 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-xs sm:text-sm font-medium transition"
                 >
                   ← Quay lại Bước 1
                 </button>
@@ -1084,9 +1188,9 @@ export default function CandidateWizardPage() {
                     await saveDraftSilent(3);
                     setStep(3);
                   }}
-                  className="bg-primary hover:bg-primary-dark text-white font-semibold px-6 py-2.5 rounded-xl text-sm transition"
+                  className="bg-primary hover:bg-primary-dark text-white font-bold px-5 py-2.5 rounded-xl text-xs sm:text-sm shadow-sm transition"
                 >
-                  Tiếp tục Chọn ngành & tổ hợp →
+                  Tiếp tục Chọn ngành &amp; tổ hợp →
                 </button>
               </div>
             </div>
@@ -1094,58 +1198,166 @@ export default function CandidateWizardPage() {
         </div>
       )}
 
-      {/* BƯỚC 3: NGÀNH & TỔ HỢP */}
+      {/* BƯỚC 3: NGÀNH & TỔ HỢP (THEO MẪU BẢNG TOP 3 + BẢNG TỔ HỢP THAM KHẢO + ĐĂNG KÝ NGUYỆN VỌNG) */}
       {step === 3 && (
-        <div className="space-y-5">
-          <div className="grid lg:grid-cols-12 gap-5">
-            {/* Trái: Chọn nguyện vọng (kéo thả đổi thứ tự) */}
-            <div className="lg:col-span-7 bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
-              <h2 className="font-bold text-lg text-primary-dark">
-                Bước 3: Đăng ký nguyện vọng ngành & tổ hợp
-              </h2>
-
-              {/* Combobox tìm ngành */}
-              <div className="p-3.5 rounded-xl bg-surface border border-slate-200 space-y-2">
-                <label className="block text-xs font-semibold text-slate-700">
-                  Tìm và thêm ngành xét tuyển (45 ngành MDA):
-                </label>
-                <input
-                  value={majorSearch}
-                  onChange={(e) => setMajorSearch(e.target.value)}
-                  placeholder="Gõ tên ngành hoặc mã ngành (VD: Công nghệ thông tin, 7480201)..."
-                  className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm bg-white"
-                />
-                <div className="max-h-40 overflow-y-auto divide-y divide-slate-100 bg-white rounded-lg border border-slate-200">
-                  {filteredMajors.slice(0, 12).map((m) => (
-                    <div
-                      key={m.code}
-                      className="px-3 py-2 flex items-center justify-between text-xs hover:bg-slate-50"
-                    >
-                      <div>
-                        <span className="font-mono font-bold text-primary mr-2">{m.code}</span>
-                        <span className="font-medium text-slate-800">{m.name}</span>
-                        <span className="text-slate-400 ml-2">(Chuẩn TK: {m.benchmark})</span>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => addWishByMajor(m.code)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-primary text-white font-semibold hover:bg-primary-dark"
-                      >
-                        <Plus className="w-3 h-3" /> Chọn
-                      </button>
-                    </div>
-                  ))}
-                </div>
+        <div className="space-y-6">
+          {/* Hàng trên: 2 bảng đối chiếu điểm tổ hợp */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+            {/* Trái (5 cột): TOP 3 TỔ HỢP MÔN CÓ ĐIỂM CAO NHẤT */}
+            <div className="lg:col-span-5 bg-white rounded-xl border-2 border-blue-200 shadow-sm overflow-hidden flex flex-col">
+              <div className="bg-primary text-white px-4 py-2.5 font-bold text-xs uppercase tracking-wide flex items-center justify-between">
+                <span>🏆 TOP 3 TỔ HỢP MÔN CÓ ĐIỂM CAO NHẤT</span>
+                <span className="px-2 py-0.5 rounded bg-accent text-white font-extrabold text-[11px]">
+                  Gợi ý tối ưu
+                </span>
               </div>
-
-              {/* Danh sách NV đã chọn */}
-              <div className="space-y-3">
-                {wishes.length === 0 ? (
-                  <div className="py-8 text-center text-sm text-slate-500 border border-dashed border-slate-300 rounded-xl">
-                    Bạn chưa chọn nguyện vọng nào. Hãy bấm &ldquo;Chọn&rdquo; từ danh sách ngành hoặc khối gợi ý.
+              <div className="p-3 flex-1 flex flex-col justify-between space-y-3">
+                {allCombos.length === 0 ? (
+                  <div className="py-8 text-center text-xs text-slate-500">
+                    Chưa đủ điểm 3 môn của tổ hợp nào ở Bước 2 để xếp hạng.
                   </div>
                 ) : (
-                  wishes.map((w, idx) => {
+                  <table className="w-full text-xs border-collapse">
+                    <thead>
+                      <tr className="bg-blue-50 text-primary-dark border-b border-blue-200">
+                        <th className="py-2 px-2 text-center w-12">Hạng</th>
+                        <th className="py-2 px-2 text-left">Tổ hợp môn</th>
+                        <th className="py-2 px-2 text-right">Điểm gốc</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {allCombos.slice(0, 3).map((c, idx) => (
+                        <tr key={c.combo_code} className={idx === 0 ? "bg-amber-50/70" : ""}>
+                          <td className="py-2.5 px-2 text-center">
+                            <span
+                              className={`inline-flex w-6 h-6 items-center justify-center rounded-full text-xs font-extrabold ${
+                                idx === 0
+                                  ? "bg-accent text-white"
+                                  : "bg-blue-100 text-primary-dark"
+                              }`}
+                            >
+                              {idx + 1}
+                            </span>
+                          </td>
+                          <td className="py-2.5 px-2 font-medium text-slate-800">
+                            <span className="text-primary font-extrabold">({c.combo_code})</span>{" "}
+                            {formatComboSubjects(c.combo_code)}
+                          </td>
+                          <td className="py-2.5 px-2 text-right font-extrabold text-red-600 font-mono text-sm whitespace-nowrap">
+                            {c.three_subject_score.toFixed(2)} điểm
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+                <div className="p-2.5 rounded-lg bg-red-50 border border-red-100 text-[11px] text-red-700 font-medium">
+                  <strong>Lưu ý:</strong> Điểm tổ hợp trong bảng là tổng điểm trung bình 3 năm (Lớp 10, 11, 12) của 3 môn thành phần (chưa cộng điểm ưu tiên khu vực/đối tượng).
+                </div>
+              </div>
+            </div>
+
+            {/* Phải (7 cột): KẾT QUẢ ĐIỂM CÁC TỔ HỢP MÔN THAM KHẢO */}
+            <div className="lg:col-span-7 bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+              <div className="bg-primary text-white px-4 py-2.5 font-bold text-xs uppercase tracking-wide flex flex-wrap items-center justify-between gap-2">
+                <span>KẾT QUẢ ĐIỂM CÁC TỔ HỢP MÔN THAM KHẢO ({allCombos.length} TỔ HỢP)</span>
+                <span className="text-blue-100 font-normal text-[11px]">
+                  TỰ ĐỘNG CẬP NHẬT THEO THỜI GIAN THỰC
+                </span>
+              </div>
+              <div className="max-h-72 overflow-y-auto">
+                {allCombos.length === 0 ? (
+                  <div className="py-10 text-center text-xs text-slate-500">
+                    Vui lòng tải học bạ hoặc nhập điểm các môn ở Bước 2 để xem bảng điểm tổ hợp.
+                  </div>
+                ) : (
+                  <table className="w-full text-xs border-collapse">
+                    <thead className="sticky top-0 bg-slate-100 text-slate-700 border-b border-slate-200">
+                      <tr>
+                        <th className="py-2 px-3 text-center w-10">TT</th>
+                        <th className="py-2 px-3 text-left">Tổ hợp môn</th>
+                        <th className="py-2 px-3 text-right">Điểm tổ hợp (chưa ưu tiên)</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {allCombos.map((c, idx) => (
+                        <tr key={c.combo_code} className="hover:bg-slate-50">
+                          <td className="py-2 px-3 text-center text-slate-500">{idx + 1}</td>
+                          <td className="py-2 px-3 font-medium text-slate-800">
+                            <strong className="text-primary">({c.combo_code})</strong>{" "}
+                            {formatComboSubjects(c.combo_code)}
+                          </td>
+                          <td className="py-2 px-3 text-right font-bold text-red-600 font-mono whitespace-nowrap">
+                            {c.three_subject_score.toFixed(2)} điểm
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* Hàng dưới: 3. ĐĂNG KÝ NGUYỆN VỌNG XÉT TUYỂN */}
+          <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+            <div className="bg-primary text-white px-4 py-2.5 font-bold text-sm uppercase tracking-wide flex flex-wrap items-center justify-between gap-2">
+              <span>3. ĐĂNG KÝ NGUYỆN VỌNG XÉT TUYỂN (45 NGÀNH MDA)</span>
+              <button
+                type="button"
+                onClick={addNextWishRow}
+                className="px-3 py-1 rounded bg-accent hover:bg-accent-dark text-white font-extrabold text-xs shadow transition"
+              >
+                + THÊM NGUYỆN VỌNG
+              </button>
+            </div>
+
+            <div className="p-4 sm:p-5 space-y-4">
+              {/* Gợi ý nhanh 5 ngành phù hợp */}
+              {recommendedMajors.length > 0 && (
+                <div className="p-3 rounded-xl bg-blue-50/70 border border-blue-100 space-y-2">
+                  <div className="text-xs font-bold text-primary-dark">
+                    💡 Gợi ý ngành phù hợp với điểm của bạn (bấm để thêm nhanh):
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {recommendedMajors.map((m) => {
+                      const already = wishes.some((w) => w.major_code === m.code);
+                      return (
+                        <button
+                          key={m.code}
+                          type="button"
+                          disabled={already}
+                          onClick={() => addWishByMajor(m.code)}
+                          className={`px-2.5 py-1 rounded-lg text-xs border transition ${
+                            already
+                              ? "bg-emerald-50 border-emerald-200 text-emerald-700 cursor-default"
+                              : "bg-white border-blue-200 text-primary-dark hover:bg-blue-100 font-medium"
+                          }`}
+                        >
+                          {already ? "✓ " : "+ "}
+                          {m.name} ({m.best.combo_code}: {m.best.total_score.toFixed(2)}đ)
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* Danh sách từng hàng Nguyện vọng */}
+              {wishes.length === 0 ? (
+                <div className="py-8 text-center text-sm text-slate-500 border border-dashed border-slate-300 rounded-xl space-y-3">
+                  <div>Bạn chưa chọn nguyện vọng nào.</div>
+                  <button
+                    type="button"
+                    onClick={addNextWishRow}
+                    className="px-4 py-2 rounded-lg bg-primary text-white text-xs font-bold hover:bg-primary-dark"
+                  >
+                    + Thêm Nguyện vọng 1
+                  </button>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {wishes.map((w, idx) => {
                     const m = majors.find((x) => x.code === w.major_code);
                     const calc = calcCombinationScore(
                       w.combo_code,
@@ -1168,51 +1380,91 @@ export default function CandidateWizardPage() {
                         : label === "Thấp"
                         ? "bg-amber-100 text-amber-800"
                         : "bg-red-100 text-red-700";
+                    const chosenOthers = new Set(
+                      wishes.filter((_, i) => i !== idx).map((x) => x.major_code)
+                    );
 
                     return (
                       <div
-                        key={w.major_code}
-                        draggable
-                        onDragStart={() => setDragIdx(idx)}
-                        onDragOver={(e) => e.preventDefault()}
-                        onDrop={() => {
-                          if (dragIdx === null || dragIdx === idx) return;
-                          dirtyRef.current = true;
-                          setWishes((prev) => {
-                            const copy = [...prev];
-                            const [moved] = copy.splice(dragIdx, 1);
-                            copy.splice(idx, 0, moved);
-                            return copy;
-                          });
-                          setDragIdx(null);
-                        }}
-                        className="p-4 rounded-xl border border-slate-200 bg-slate-50/70 space-y-2 cursor-move"
+                        key={`${w.major_code}-${idx}`}
+                        className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 grid grid-cols-1 md:grid-cols-12 gap-3 items-center text-xs"
                       >
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div className="flex items-center gap-2">
-                            <span className="px-2.5 py-0.5 rounded-full bg-primary text-white text-xs font-bold">
-                              NV{idx + 1}
-                            </span>
-                            <span className="font-bold text-slate-900 text-sm">
-                              [{w.major_code}] {m?.name || w.major_code}
-                            </span>
+                        <div className="md:col-span-5">
+                          <label className="block font-bold text-slate-700 mb-1">
+                            Nguyện vọng {idx + 1} <span className="text-red-600">(*)</span>
+                          </label>
+                          <select
+                            value={w.major_code}
+                            onChange={(e) => changeWishMajor(idx, e.target.value)}
+                            className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-medium text-slate-900 focus:border-primary focus:outline-none"
+                          >
+                            {majors.map((maj) => (
+                              <option
+                                key={maj.code}
+                                value={maj.code}
+                                disabled={chosenOthers.has(maj.code)}
+                              >
+                                {maj.code} - {maj.name} (Chuẩn TK: {maj.benchmark})
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+
+                        <div className="md:col-span-4">
+                          <label className="block font-bold text-slate-700 mb-1">
+                            Tổ hợp môn {idx + 1} <span className="text-red-600">(*)</span>
+                          </label>
+                          <select
+                            value={w.combo_code}
+                            onChange={(e) => {
+                              dirtyRef.current = true;
+                              const val = e.target.value;
+                              setWishes((prev) =>
+                                prev.map((item, i) =>
+                                  i === idx ? { ...item, combo_code: val } : item
+                                )
+                              );
+                            }}
+                            className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-medium text-primary-dark focus:border-primary focus:outline-none"
+                          >
+                            {(m?.combos || [w.combo_code]).map((c: string) => (
+                              <option key={c} value={c}>
+                                {c} ({formatComboSubjects(c)})
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+
+                        <div className="md:col-span-3 flex items-center justify-between md:justify-end gap-2 pt-1 md:pt-4">
+                          <div className="text-left md:text-right">
+                            <div className="text-[11px] text-slate-500">
+                              Tổng điểm (Chuẩn TK: {bench})
+                            </div>
+                            <div className="flex items-center md:justify-end gap-1.5">
+                              <span className="text-sm font-extrabold text-red-600 font-mono">
+                                {calc ? `${calc.total_score.toFixed(2)} điểm` : "—"}
+                              </span>
+                              <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${badgeCls}`}>
+                                {label}
+                              </span>
+                            </div>
                           </div>
-                          <div className="flex items-center gap-1">
+                          <div className="flex items-center gap-0.5 shrink-0">
                             <button
                               type="button"
                               onClick={() => moveWish(idx, -1)}
-                              className="p-1 rounded hover:bg-slate-200"
-                              title="Lên"
+                              className="p-1.5 rounded hover:bg-slate-200 text-slate-600"
+                              title="Đưa lên"
                             >
-                              <ArrowUp className="w-4 h-4" />
+                              <ArrowUp className="w-3.5 h-3.5" />
                             </button>
                             <button
                               type="button"
                               onClick={() => moveWish(idx, 1)}
-                              className="p-1 rounded hover:bg-slate-200"
-                              title="Xuống"
+                              className="p-1.5 rounded hover:bg-slate-200 text-slate-600"
+                              title="Đưa xuống"
                             >
-                              <ArrowDown className="w-4 h-4" />
+                              <ArrowDown className="w-3.5 h-3.5" />
                             </button>
                             <button
                               type="button"
@@ -1220,110 +1472,18 @@ export default function CandidateWizardPage() {
                                 dirtyRef.current = true;
                                 setWishes((prev) => prev.filter((_, i) => i !== idx));
                               }}
-                              className="p-1 rounded text-red-600 hover:bg-red-50"
-                              title="Xóa"
+                              className="p-1.5 rounded bg-rose-100 text-rose-700 hover:bg-rose-200 font-bold"
+                              title="Xóa nguyện vọng"
                             >
-                              <Trash2 className="w-4 h-4" />
+                              <Trash2 className="w-3.5 h-3.5" />
                             </button>
-                          </div>
-                        </div>
-
-                        <div className="flex flex-wrap items-center justify-between gap-3 text-xs pt-1">
-                          <div className="flex items-center gap-2">
-                            <span className="text-slate-600">Tổ hợp xét tuyển:</span>
-                            <select
-                              value={w.combo_code}
-                              onChange={(e) => {
-                                dirtyRef.current = true;
-                                const val = e.target.value;
-                                setWishes((prev) =>
-                                  prev.map((item, i) =>
-                                    i === idx ? { ...item, combo_code: val } : item
-                                  )
-                                );
-                              }}
-                              className="px-2.5 py-1 rounded-lg border border-slate-300 bg-white font-semibold text-primary-dark"
-                            >
-                              {(m?.combos || [w.combo_code]).map((c: string) => (
-                                <option key={c} value={c}>
-                                  {c}
-                                </option>
-                              ))}
-                            </select>
-                          </div>
-
-                          <div className="flex flex-wrap items-center gap-3">
-                            <span>
-                              Điểm 3 môn: <strong>{calc ? calc.three_subject_score.toFixed(2) : "—"}</strong>
-                            </span>
-                            <span>
-                              Ưu tiên: <strong>{calc ? calc.priority_score.toFixed(2) : "—"}</strong>
-                            </span>
-                            <span className="text-sm text-primary-dark">
-                              Tổng: <strong>{calc ? calc.total_score.toFixed(2) : "—"}</strong>
-                            </span>
-                            <span className="text-slate-500">Chuẩn TK: {bench.toFixed(2)}</span>
-                            <span className={`px-2 py-0.5 rounded-full font-semibold ${badgeCls}`}>
-                              {label}
-                            </span>
                           </div>
                         </div>
                       </div>
                     );
-                  })
-                )}
-              </div>
-            </div>
-
-            {/* Phải: Gợi ý 5 ngành phù hợp + Điểm các tổ hợp của bạn */}
-            <div className="lg:col-span-5 space-y-5">
-              <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
-                <h3 className="font-bold text-primary-dark text-sm mb-3">
-                  5 ngành phù hợp với điểm của bạn
-                </h3>
-                {recommendedMajors.length === 0 ? (
-                  <p className="text-xs text-slate-500">
-                    Nhập đủ điểm ở Bước 2 để xem gợi ý các ngành bạn có điểm đạt từ điểm chuẩn tham khảo trở lên.
-                  </p>
-                ) : (
-                  <div className="space-y-2">
-                    {recommendedMajors.map((m) => (
-                      <div
-                        key={m.code}
-                        className="p-2.5 rounded-xl border border-slate-200 flex items-center justify-between text-xs"
-                      >
-                        <div>
-                          <div className="font-semibold text-slate-900">{m.name}</div>
-                          <div className="text-slate-500">
-                            Tổ hợp {m.best.combo_code}: <strong>{m.best.total_score.toFixed(2)}</strong> (Chuẩn: {m.benchmark})
-                          </div>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => addWishByMajor(m.code)}
-                          className="px-2.5 py-1 rounded bg-primary-light text-primary font-semibold hover:bg-blue-100"
-                        >
-                          + Thêm
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
-                <h3 className="font-bold text-primary-dark text-sm mb-3">
-                  Điểm các tổ hợp của bạn ({allCombos.length})
-                </h3>
-                <div className="max-h-64 overflow-y-auto divide-y divide-slate-100 text-xs">
-                  {allCombos.map((c) => (
-                    <div key={c.combo_code} className="py-2 flex justify-between">
-                      <span className="font-semibold text-primary">{c.combo_code}</span>
-                      <span className="font-bold text-slate-900">{c.total_score.toFixed(2)}</span>
-                    </div>
-                  ))}
+                  })}
                 </div>
-              </div>
+              )}
             </div>
           </div>
 

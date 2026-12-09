@@ -13,10 +13,30 @@ def to_asyncpg_url(raw_url: str) -> tuple[str, bool]:
     url = (raw_url or "").strip()
     if not url or url.startswith("sqlite"):
         return url, False
+    url = "".join(url.split())
     if url.startswith("postgres://"):
         url = "postgresql+asyncpg://" + url[len("postgres://") :]
     elif url.startswith("postgresql://"):
         url = "postgresql+asyncpg://" + url[len("postgresql://") :]
+
+    # Tự động mã hóa ký tự đặc biệt (@, #, /) và gỡ dấu ngoặc vuông [mật_khẩu] nếu người dùng quên xóa ngoặc mẫu Supabase
+    if "://" in url and "@" in url.split("://", 1)[1]:
+        scheme, rest = url.split("://", 1)
+        userinfo, hostpart = rest.rsplit("@", 1)
+        if ":" in userinfo:
+            uname, upass = userinfo.split(":", 1)
+            from urllib.parse import quote, unquote
+
+            raw_pass = unquote(upass)
+            if (
+                raw_pass.startswith("[")
+                and raw_pass.endswith("]")
+                and raw_pass.upper() != "[YOUR-DATABASE-PASSWORD]"
+                and len(raw_pass) > 2
+            ):
+                raw_pass = raw_pass[1:-1]
+            upass_enc = quote(raw_pass, safe="")
+            url = f"{scheme}://{uname}:{upass_enc}@{hostpart}"
 
     parsed = urlparse(url)
     q = dict(parse_qsl(parsed.query))

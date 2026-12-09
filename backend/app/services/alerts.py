@@ -43,13 +43,20 @@ def phash_distance(h1: str, h2: str) -> int:
 
 
 async def get_alert_thresholds(db: AsyncSession) -> dict:
+    from app.core.cache import cache_service
+
+    cached = await cache_service.get_json("config:alert_thresholds")
+    if cached is not None:
+        return cached
     res = await db.execute(select(SystemSetting).where(SystemSetting.key == "alert_thresholds"))
     row = res.scalar_one_or_none()
     if row and isinstance(row.value, dict):
         merged = dict(DEFAULT_THRESHOLDS)
         merged.update(row.value)
-        return merged
-    return dict(DEFAULT_THRESHOLDS)
+    else:
+        merged = dict(DEFAULT_THRESHOLDS)
+    await cache_service.set_json("config:alert_thresholds", merged, ttl_seconds=60)
+    return merged
 
 
 async def recompute_profile_alerts(db: AsyncSession, profile: AdmissionProfile) -> list[VerificationAlert]:

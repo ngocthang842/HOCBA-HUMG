@@ -2,19 +2,20 @@ import asyncio
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request
 from pydantic import BaseModel
 from sqlalchemy import and_, delete, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.audit import write_audit_log
+from app.core.cache import cache_service, get_cached_majors_info
 from app.core.config import settings
 from app.core.rbac import CurrentUserContext, require, require_staff
 from app.core.security import decrypt_pii, hash_lookup, mask_cccd, mask_phone
 from app.core.storage import storage_service
 from app.core.vn_text import remove_accents
-from app.db.session import get_db
+from app.db.session import AsyncSessionLocal, get_db
 from app.models.admission import (
     AdmissionProfile,
     ApplicationWish,
@@ -97,48 +98,98 @@ async def get_overview(
     ctx: CurrentUserContext = Depends(require("view_analytics")),
     db: AsyncSession = Depends(get_db),
 ):
-    if not round_id:
-        rnd = (await db.execute(select(AdmissionRound).order_by(AdmissionRound.id.desc()))).scalars().first()
-        round_id = rnd.id if rnd else None
+    allowed_majors = await _get_scoped_major_codes(db, ctx)
+    scope_key = "all" if allowed_majors is None else f"u:{ctx.user.id}"
+    cache_key = f"staff:overview:{round_id or 0}:{scope_key}"
+    cached = await cache_service.get_json(cache_key)
+    if cached is not None:
+        return cached
 
-    stmt = select(AdmissionProfile)
+    if not round_id:
+        rnd = (await db.execute(select(AdmissionRound.id).order_by(AdmissionRound.id.desc()))).scalar()
+        round_id = rnd
+
+    stmt = select(AdmissionProfile.id, AdmissionProfile.status, AdmissionProfile.submitted_at, AdmissionProfile.created_at)
     if round_id:
         stmt = stmt.where(AdmissionProfile.round_id == round_id)
-    profiles = (await db.execute(stmt)).scalars().all()
+    profiles = (await db.execute(stmt)).all()
+    prof_ids = [r[0] for r in profiles]
 
-    wishes_all = (await db.execute(select(ApplicationWish))).scalars().all()
-    wishes_by_prof: dict[int, list[ApplicationWish]] = {}
-    for w in wishes_all:
-        wishes_by_prof.setdefault(w.profile_id, []).append(w)
+    wishes_by_prof: dict[int, list[tuple[str, int]]] = {}
+    if prof_ids:
+        wish_rows = (
+            await db.execute(
+                select(ApplicationWish.profile_id, ApplicationWish.major_code, ApplicationWish.priority_order)
+                .where(ApplicationWish.profile_id.in_(prof_ids))
+            )
+        ).all()
+        for pid, mcode, porder in wish_rows:
+            wishes_by_prof.setdefault(pid, []).append((mcode, porder))
 
-    allowed_majors = await _get_scoped_major_codes(db, ctx)
-    scoped_profiles = [p for p in profiles if _profile_in_scope(wishes_by_prof.get(p.id, []), allowed_majors)]
-    scoped_ids = {p.id for p in scoped_profiles}
+    def _in_scope_lite(pid: int) -> bool:
+        if allowed_majors is None:
+            return True
+        pw = wishes_by_prof.get(pid, [])
+        return any(mc in allowed_majors for mc, _ in pw)
+
+    scoped_profiles = [r for r in profiles if _in_scope_lite(r[0])]
+    scoped_ids = [r[0] for r in scoped_profiles]
 
     by_status: dict[str, int] = {}
     daily: dict[str, int] = {}
-    for p in scoped_profiles:
-        by_status[p.status] = by_status.get(p.status, 0) + 1
-        dt = p.submitted_at or p.created_at
+    for _, st, sub_at, cr_at in scoped_profiles:
+        by_status[st] = by_status.get(st, 0) + 1
+        dt = sub_at or cr_at
         day_key = dt.strftime("%Y-%m-%d") if dt else "N/A"
         daily[day_key] = daily.get(day_key, 0) + 1
 
-    alerts_rows = (await db.execute(select(VerificationAlert).where(VerificationAlert.is_resolved == False))).scalars().all()  # noqa: E712
-    red_alerts = sum(1 for a in alerts_rows if a.profile_id in scoped_ids and a.severity == "RED")
-    yellow_alerts = sum(1 for a in alerts_rows if a.profile_id in scoped_ids and a.severity == "YELLOW")
+    red_alerts = 0
+    yellow_alerts = 0
+    total_cells = 0
+    edited_cells = 0
+    if scoped_ids:
+        alert_counts = (
+            await db.execute(
+                select(VerificationAlert.severity, func.count(VerificationAlert.id))
+                .where(
+                    VerificationAlert.profile_id.in_(scoped_ids),
+                    VerificationAlert.is_resolved == False,  # noqa: E712
+                )
+                .group_by(VerificationAlert.severity)
+            )
+        ).all()
+        for sev, cnt in alert_counts:
+            if sev == "RED":
+                red_alerts = cnt
+            elif sev == "YELLOW":
+                yellow_alerts = cnt
 
-    majors_map = {m.code: m.name for m in (await db.execute(select(Major))).scalars().all()}
+        total_cells = (
+            await db.execute(select(func.count(TranscriptScore.id)).where(TranscriptScore.profile_id.in_(scoped_ids)))
+        ).scalar() or 0
+        edited_cells = (
+            await db.execute(
+                select(func.count(TranscriptScore.id)).where(
+                    TranscriptScore.profile_id.in_(scoped_ids),
+                    TranscriptScore.is_edited == True,  # noqa: E712
+                )
+            )
+        ).scalar() or 0
+
+    majors_info = await get_cached_majors_info(db)
     nv1_counts: dict[str, int] = {}
     for pid in scoped_ids:
-        for w in wishes_by_prof.get(pid, []):
-            if w.priority_order == 1:
-                nv1_counts[w.major_code] = nv1_counts.get(w.major_code, 0) + 1
+        for mc, porder in wishes_by_prof.get(pid, []):
+            if porder == 1:
+                nv1_counts[mc] = nv1_counts.get(mc, 0) + 1
     top_nv1 = sorted(
-        [{"major_code": mc, "major_name": majors_map.get(mc, mc), "count": c} for mc, c in nv1_counts.items()],
+        [
+            {"major_code": mc, "major_name": (majors_info.get(mc) or {}).get("name", mc), "count": c}
+            for mc, c in nv1_counts.items()
+        ],
         key=lambda x: -x["count"],
     )[:8]
 
-    # Reviewer progress
     actions_rows = (
         await db.execute(
             select(User.full_name, ReviewAction.action, func.count(ReviewAction.id))
@@ -156,24 +207,9 @@ async def get_overview(
         elif act in ("PROPOSE_REJECT", "REJECT"):
             rev_prog[fname]["rejected"] += cnt
 
-    # Human Correction Rate (%) across extracted cells in scope
-    if scoped_ids:
-        total_cells = (
-            await db.execute(select(func.count(TranscriptScore.id)).where(TranscriptScore.profile_id.in_(scoped_ids)))
-        ).scalar() or 0
-        edited_cells = (
-            await db.execute(
-                select(func.count(TranscriptScore.id)).where(
-                    TranscriptScore.profile_id.in_(scoped_ids),
-                    TranscriptScore.is_edited == True,  # noqa: E712
-                )
-            )
-        ).scalar() or 0
-    else:
-        total_cells, edited_cells = 0, 0
     human_correction_rate = round((edited_cells / total_cells * 100.0), 2) if total_cells else 0.0
 
-    return {
+    result = {
         "total_profiles": len(scoped_profiles),
         "by_status": by_status,
         "red_alerts": red_alerts,
@@ -185,69 +221,135 @@ async def get_overview(
         "top_nv1_majors": top_nv1,
         "reviewer_progress": [{"name": k, **v} for k, v in rev_prog.items()],
     }
+    await cache_service.set_json(cache_key, result, ttl_seconds=15)
+    return result
 
 
 @router.get("/queue")
 async def get_review_queue(
+    scope: str = Query("queue"),  # queue (chờ duyệt + tài khoản mới tải ảnh) | all (tất cả trạng thái)
     ctx: CurrentUserContext = Depends(require("review_approve_update")),
     db: AsyncSession = Depends(get_db),
 ):
     now = datetime.now(timezone.utc)
-    await db.execute(delete(ReviewAssignment).where(ReviewAssignment.expires_at < now))
-    await db.commit()
-
     allowed_majors = await _get_scoped_major_codes(db, ctx)
-    profiles = (
+    scope_key = "all" if allowed_majors is None else f"u:{ctx.user.id}"
+    cache_key = f"staff:queue:{scope}:{scope_key}:{ctx.user.id}"
+    cached = await cache_service.get_json(cache_key)
+    if cached is not None:
+        return cached
+
+    doc_counts_rows = (
         await db.execute(
-            select(AdmissionProfile)
-            .where(AdmissionProfile.status.in_(["SUBMITTED", "REVIEWING", "PROPOSE_REJECT"]))
-            .order_by(AdmissionProfile.submitted_at.asc(), AdmissionProfile.id.asc())
+            select(TranscriptDocument.profile_id, func.count(TranscriptDocument.id))
+            .where(TranscriptDocument.manual_entry == False)  # noqa: E712
+            .group_by(TranscriptDocument.profile_id)
         )
-    ).scalars().all()
+    ).all()
+    doc_counts = {pid: int(cnt) for pid, cnt in doc_counts_rows}
 
-    wishes_all = (await db.execute(select(ApplicationWish))).scalars().all()
-    wishes_by_prof: dict[int, list[ApplicationWish]] = {}
-    for w in wishes_all:
-        wishes_by_prof.setdefault(w.profile_id, []).append(w)
+    stmt = select(
+        AdmissionProfile.id,
+        AdmissionProfile.profile_code,
+        AdmissionProfile.full_name,
+        AdmissionProfile.status,
+        AdmissionProfile.submitted_at,
+        AdmissionProfile.created_at,
+    )
+    if scope != "all":
+        doc_prof_ids = [pid for pid, cnt in doc_counts.items() if cnt > 0]
+        if doc_prof_ids:
+            stmt = stmt.where(
+                or_(
+                    AdmissionProfile.status.in_(["SUBMITTED", "REVIEWING", "PROPOSE_REJECT"]),
+                    and_(AdmissionProfile.status == "DRAFT", AdmissionProfile.id.in_(doc_prof_ids)),
+                )
+            )
+        else:
+            stmt = stmt.where(AdmissionProfile.status.in_(["SUBMITTED", "REVIEWING", "PROPOSE_REJECT"]))
+    profiles = (await db.execute(stmt.order_by(AdmissionProfile.id.desc()))).all()
+    prof_ids = [r[0] for r in profiles]
 
-    alerts_all = (await db.execute(select(VerificationAlert))).scalars().all()
-    alerts_by_prof: dict[int, list[VerificationAlert]] = {}
-    for a in alerts_all:
-        alerts_by_prof.setdefault(a.profile_id, []).append(a)
+    wishes_by_prof: dict[int, list[tuple[str, float, int]]] = {}
+    alerts_by_prof: dict[int, tuple[int, int]] = {}
+    claims: dict[int, tuple[int, Optional[datetime]]] = {}
+    if prof_ids:
+        wish_rows = (
+            await db.execute(
+                select(
+                    ApplicationWish.profile_id,
+                    ApplicationWish.major_code,
+                    ApplicationWish.total_score,
+                    ApplicationWish.priority_order,
+                )
+                .where(ApplicationWish.profile_id.in_(prof_ids))
+                .order_by(ApplicationWish.priority_order)
+            )
+        ).all()
+        for pid, mc, tscore, porder in wish_rows:
+            wishes_by_prof.setdefault(pid, []).append((mc, float(tscore or 0.0), porder))
 
-    claims = {
-        ra.profile_id: ra
-        for ra in (await db.execute(select(ReviewAssignment))).scalars().all()
-    }
+        alert_rows = (
+            await db.execute(
+                select(VerificationAlert.profile_id, VerificationAlert.severity, func.count(VerificationAlert.id))
+                .where(VerificationAlert.profile_id.in_(prof_ids))
+                .group_by(VerificationAlert.profile_id, VerificationAlert.severity)
+            )
+        ).all()
+        for pid, sev, cnt in alert_rows:
+            r_cnt, y_cnt = alerts_by_prof.get(pid, (0, 0))
+            if sev == "RED":
+                r_cnt += int(cnt)
+            elif sev == "YELLOW":
+                y_cnt += int(cnt)
+            alerts_by_prof[pid] = (r_cnt, y_cnt)
+
+        claim_rows = (
+            await db.execute(
+                select(ReviewAssignment.profile_id, ReviewAssignment.reviewer_id, ReviewAssignment.expires_at)
+                .where(
+                    ReviewAssignment.profile_id.in_(prof_ids),
+                    ReviewAssignment.expires_at >= now,
+                )
+            )
+        ).all()
+        for pid, rev_id, exp in claim_rows:
+            claims[pid] = (rev_id, exp)
 
     items = []
-    for p in profiles:
-        pwishes = wishes_by_prof.get(p.id, [])
-        if not _profile_in_scope(pwishes, allowed_majors):
+    for pid, pcode, fname, st, sub_at, cr_at in profiles:
+        pwishes = wishes_by_prof.get(pid, [])
+        if allowed_majors is not None and not any(mc in allowed_majors for mc, _, _ in pwishes):
             continue
-        palerts = alerts_by_prof.get(p.id, [])
-        red = sum(1 for a in palerts if a.severity == "RED")
-        yellow = sum(1 for a in palerts if a.severity == "YELLOW")
-        claim = claims.get(p.id)
+        dcnt = doc_counts.get(pid, 0)
+        if scope == "all" and st == "DRAFT" and dcnt == 0 and not pwishes:
+            continue
+        red, yellow = alerts_by_prof.get(pid, (0, 0))
+        claim = claims.get(pid)
         items.append(
             {
-                "id": p.id,
-                "profile_code": p.profile_code,
-                "full_name": p.full_name,
-                "status": p.status,
-                "submitted_at": p.submitted_at.isoformat() if p.submitted_at else None,
-                "nv1_major": pwishes[0].major_code if pwishes else "",
-                "nv1_score": pwishes[0].total_score if pwishes else 0,
+                "id": pid,
+                "profile_code": pcode,
+                "full_name": fname or "Chưa cập nhật họ tên",
+                "status": st,
+                "doc_count": dcnt,
+                "submitted_at": (sub_at or cr_at).isoformat() if (sub_at or cr_at) else None,
+                "nv1_major": pwishes[0][0] if pwishes else "",
+                "nv1_score": pwishes[0][1] if pwishes else 0,
                 "red_alerts": red,
                 "yellow_alerts": yellow,
                 "risk_score": red * 10 + yellow,
-                "claimed_by_me": bool(claim and claim.reviewer_id == ctx.user.id),
+                "claimed_by_me": bool(claim and claim[0] == ctx.user.id),
                 "is_claimed": bool(claim),
-                "expires_at": claim.expires_at.isoformat() if claim and claim.expires_at else None,
+                "expires_at": claim[1].isoformat() if claim and claim[1] else None,
             }
         )
-    items.sort(key=lambda x: (-x["risk_score"], x["id"]))
-    return {"items": items, "total": len(items)}
+
+    # Ưu tiên đưa hồ sơ mới tạo/mới tải ảnh hoặc có cảnh báo cao lên dễ nhìn thấy
+    items.sort(key=lambda x: (0 if x["status"] in ("SUBMITTED", "REVIEWING", "PROPOSE_REJECT", "DRAFT") else 1, -x["id"]))
+    result = {"items": items, "total": len(items)}
+    await cache_service.set_json(cache_key, result, ttl_seconds=8)
+    return result
 
 
 @router.post("/queue/claim-next")
@@ -325,6 +427,7 @@ async def claim_next_profile(
         request=request,
     )
     await db.commit()
+    await cache_service.delete_prefix("staff:")
     return {
         "claimed": True,
         "profile_id": claimed.id,
@@ -367,7 +470,24 @@ async def release_claim(
         )
     )
     await db.commit()
+    await cache_service.delete_prefix("staff:")
     return {"message": "Đã nhả khóa hồ sơ"}
+
+
+async def _bg_write_view_audit(actor_id: int, actor_email: str, resource_id: str) -> None:
+    try:
+        async with AsyncSessionLocal() as adb:
+            await write_audit_log(
+                adb,
+                actor_id=actor_id,
+                actor_email=actor_email,
+                action="VIEW_PROFILE_DETAIL",
+                resource_type="admission_profile",
+                resource_id=resource_id,
+            )
+            await adb.commit()
+    except Exception:
+        pass
 
 
 @router.get("/profiles")
@@ -382,37 +502,75 @@ async def list_all_profiles(
     ctx: CurrentUserContext = Depends(require("view_profiles")),
     db: AsyncSession = Depends(get_db),
 ):
+    allowed_majors = await _get_scoped_major_codes(db, ctx)
+    is_support_only = ctx.has_role("SUPPORT") and not ctx.has_role("SUPER_ADMIN", "ADMISSION_MANAGER", "REVIEWER", "AUDITOR")
+    scope_key = "all" if allowed_majors is None else f"u:{ctx.user.id}"
+    can_cache = not q and not major_code and not alert_code
+    cache_key = f"staff:profiles:{scope_key}:{int(is_support_only)}:{round_id or 0}:{status}:{page}:{page_size}"
+    if can_cache:
+        cached = await cache_service.get_json(cache_key)
+        if cached is not None:
+            return cached
+
     stmt = select(AdmissionProfile).order_by(AdmissionProfile.id.desc())
     if round_id:
         stmt = stmt.where(AdmissionProfile.round_id == round_id)
     if status:
         stmt = stmt.where(AdmissionProfile.status == status)
     profiles = (await db.execute(stmt)).scalars().all()
+    prof_ids = [p.id for p in profiles]
 
-    wishes_all = (await db.execute(select(ApplicationWish))).scalars().all()
-    wishes_by_prof: dict[int, list[ApplicationWish]] = {}
-    for w in wishes_all:
-        wishes_by_prof.setdefault(w.profile_id, []).append(w)
+    wishes_by_prof: dict[int, list[tuple[str, str, float, int]]] = {}
+    alerts_by_prof: dict[int, list[tuple[str, str]]] = {}
+    doc_counts: dict[int, int] = {}
+    if prof_ids:
+        wish_rows = (
+            await db.execute(
+                select(
+                    ApplicationWish.profile_id,
+                    ApplicationWish.major_code,
+                    ApplicationWish.combo_code,
+                    ApplicationWish.total_score,
+                    ApplicationWish.priority_order,
+                )
+                .where(ApplicationWish.profile_id.in_(prof_ids))
+                .order_by(ApplicationWish.priority_order)
+            )
+        ).all()
+        for pid, mc, cc, tscore, porder in wish_rows:
+            wishes_by_prof.setdefault(pid, []).append((mc, cc or "", float(tscore or 0.0), porder))
 
-    alerts_all = (await db.execute(select(VerificationAlert))).scalars().all()
-    alerts_by_prof: dict[int, list[VerificationAlert]] = {}
-    for a in alerts_all:
-        alerts_by_prof.setdefault(a.profile_id, []).append(a)
+        alert_rows = (
+            await db.execute(
+                select(VerificationAlert.profile_id, VerificationAlert.code, VerificationAlert.severity)
+                .where(VerificationAlert.profile_id.in_(prof_ids))
+            )
+        ).all()
+        for pid, acode, asev in alert_rows:
+            alerts_by_prof.setdefault(pid, []).append((acode, asev))
 
-    allowed_majors = await _get_scoped_major_codes(db, ctx)
-    is_support_only = ctx.has_role("SUPPORT") and not ctx.has_role("SUPER_ADMIN", "ADMISSION_MANAGER", "REVIEWER", "AUDITOR")
+        doc_rows = (
+            await db.execute(
+                select(TranscriptDocument.profile_id, func.count(TranscriptDocument.id))
+                .where(TranscriptDocument.profile_id.in_(prof_ids), TranscriptDocument.manual_entry == False)  # noqa: E712
+                .group_by(TranscriptDocument.profile_id)
+            )
+        ).all()
+        for pid, cnt in doc_rows:
+            doc_counts[pid] = int(cnt)
+
     q_norm = remove_accents(q)
     q_hash = hash_lookup(q.strip()) if q.strip() else None
 
     filtered = []
     for p in profiles:
         pwishes = wishes_by_prof.get(p.id, [])
-        if not _profile_in_scope(pwishes, allowed_majors):
+        if allowed_majors is not None and not any(mc in allowed_majors for mc, _, _, _ in pwishes):
             continue
-        if major_code and not any(w.major_code == major_code for w in pwishes):
+        if major_code and not any(mc == major_code for mc, _, _, _ in pwishes):
             continue
         palerts = alerts_by_prof.get(p.id, [])
-        if alert_code and not any(a.code == alert_code for a in palerts):
+        if alert_code and not any(ac == alert_code for ac, _ in palerts):
             continue
         if q_norm:
             cccd_plain = decrypt_pii(p.cccd_encrypted) or ""
@@ -433,35 +591,40 @@ async def list_all_profiles(
             {
                 "id": p.id,
                 "profile_code": p.profile_code,
-                "full_name": p.full_name,
+                "full_name": p.full_name or "Chưa cập nhật họ tên",
                 "cccd": mask_cccd(cccd_plain) if is_support_only else cccd_plain,
                 "phone": mask_phone(phone_plain) if is_support_only else phone_plain,
                 "email": p.email,
                 "status": p.status,
+                "doc_count": doc_counts.get(p.id, 0),
                 "priority_area": p.priority_area,
-                "nv1_major": pwishes[0].major_code if pwishes else "",
-                "nv1_combo": pwishes[0].combo_code if pwishes else "",
-                "nv1_score": pwishes[0].total_score if pwishes else 0.0,
-                "red_alerts": sum(1 for a in palerts if a.severity == "RED"),
-                "yellow_alerts": sum(1 for a in palerts if a.severity == "YELLOW"),
-                "submitted_at": p.submitted_at.isoformat() if p.submitted_at else None,
+                "nv1_major": pwishes[0][0] if pwishes else "",
+                "nv1_combo": pwishes[0][1] if pwishes else "",
+                "nv1_score": pwishes[0][2] if pwishes else 0.0,
+                "red_alerts": sum(1 for _, sev in palerts if sev == "RED"),
+                "yellow_alerts": sum(1 for _, sev in palerts if sev == "YELLOW"),
+                "submitted_at": (p.submitted_at or p.created_at).isoformat() if (p.submitted_at or p.created_at) else None,
             }
         )
 
     total = len(filtered)
     start = (page - 1) * page_size
-    return {
+    res_payload = {
         "items": filtered[start : start + page_size],
         "total": total,
         "page": page,
         "page_size": page_size,
     }
+    if can_cache:
+        await cache_service.set_json(cache_key, res_payload, ttl_seconds=8)
+    return res_payload
 
 
 @router.get("/profiles/{profile_id}")
 async def get_staff_profile_detail(
     profile_id: int,
     request: Request,
+    background_tasks: BackgroundTasks,
     ctx: CurrentUserContext = Depends(require("view_profiles")),
     db: AsyncSession = Depends(get_db),
 ):
@@ -492,21 +655,24 @@ async def get_staff_profile_detail(
             .order_by(ReviewAction.created_at.desc())
         )
     ).all()
-    majors_map = {m.code: m.name for m in (await db.execute(select(Major))).scalars().all()}
+    majors_info = await get_cached_majors_info(db)
 
     cccd_plain = decrypt_pii(prof.cccd_encrypted) or ""
     phone_plain = decrypt_pii(prof.phone_encrypted) or ""
 
-    await write_audit_log(
-        db,
-        actor_id=ctx.user.id,
-        actor_email=ctx.user.email or "",
-        action="VIEW_PROFILE_DETAIL",
-        resource_type="admission_profile",
-        resource_id=prof.profile_code or str(prof.id),
-        request=request,
-    )
-    await db.commit()
+    if settings.is_postgres:
+        background_tasks.add_task(_bg_write_view_audit, ctx.user.id, ctx.user.email or "", prof.profile_code or str(prof.id))
+    else:
+        await write_audit_log(
+            db,
+            actor_id=ctx.user.id,
+            actor_email=ctx.user.email or "",
+            action="VIEW_PROFILE_DETAIL",
+            resource_type="admission_profile",
+            resource_id=prof.profile_code or str(prof.id),
+            request=request,
+        )
+        await db.commit()
 
     return {
         "id": prof.id,
@@ -564,7 +730,7 @@ async def get_staff_profile_detail(
             {
                 "priority_order": w.priority_order,
                 "major_code": w.major_code,
-                "major_name": majors_map.get(w.major_code, w.major_code),
+                "major_name": (majors_info.get(w.major_code) or {}).get("name", w.major_code),
                 "combo_code": w.combo_code,
                 "three_subject_score": w.three_subject_score,
                 "priority_score": w.priority_score,
@@ -661,6 +827,7 @@ async def act_on_profile(
         request=request,
     )
     await db.commit()
+    await cache_service.delete_prefix("staff:")
     return {"status": prof.status, "message": "Đã cập nhật kết quả duyệt hồ sơ"}
 
 
@@ -757,6 +924,7 @@ async def reassign_profile(
     prof.assigned_reviewer_id = payload.reviewer_id
     await db.execute(delete(ReviewAssignment).where(ReviewAssignment.profile_id == prof.id))
     await db.commit()
+    await cache_service.delete_prefix("staff:")
     return {"message": "Đã cập nhật phân công"}
 
 
@@ -945,4 +1113,5 @@ async def publish_admission_results(
         request=request,
     )
     await db.commit()
+    await cache_service.delete_prefix("staff:")
     return {"message": "Đã khóa và công bố kết quả sơ tuyển", "total_admitted": len(cand_admitted)}

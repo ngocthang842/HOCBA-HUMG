@@ -6,12 +6,30 @@ import { apiFetch, setAuthSession } from "@/lib/api";
 
 type TabMode = "login" | "register" | "otp" | "reset";
 
-const DEMO_ACCOUNTS = [
-  { label: "Thí sinh", email: "thisinh@mda.edu.vn", role: "CANDIDATE" },
-  { label: "Quản trị (Super Admin)", email: "admin@mda.edu.vn", role: "SUPER_ADMIN" },
-  { label: "Trưởng ban TS", email: "manager@mda.edu.vn", role: "ADMISSION_MANAGER" },
-  { label: "Cán bộ duyệt (Khoa CNTT)", email: "reviewer1@mda.edu.vn", role: "REVIEWER" },
-  { label: "Cán bộ hỗ trợ", email: "support@mda.edu.vn", role: "SUPPORT" },
+const STAFF_QUICK_ACCOUNTS = [
+  { label: "Quản trị (Super Admin)", email: "admin@mda.edu.vn" },
+  { label: "Trưởng ban TS", email: "manager@mda.edu.vn" },
+  { label: "Cán bộ duyệt", email: "reviewer1@mda.edu.vn" },
+  { label: "Cán bộ hỗ trợ", email: "support@mda.edu.vn" },
+];
+
+const STUDENT_3Y_ACCOUNTS = [
+  { label: "1. Đinh Vân Anh (Đủ 3 lớp)", email: "thisinh@mda.edu.vn" },
+  { label: "2. Ngô Quang Yên (Đủ 3 lớp)", email: "yen.nq@mda.edu.vn" },
+  { label: "3. Phan Nguyễn Thành Hưng (Đủ 3 lớp)", email: "hung.pnt@mda.edu.vn" },
+  { label: "4. Nguyễn Phương Ngân (3 lớp • Sửa điểm)", email: "ngan.np@mda.edu.vn", highlight: true },
+  { label: "5. Nguyễn Đăng Nam (Đủ 3 lớp)", email: "nam.nd@mda.edu.vn" },
+  { label: "6. Nguyễn Thành Doanh (Đủ 3 lớp)", email: "doanh.nt@mda.edu.vn" },
+];
+
+const STUDENT_1Y_ACCOUNTS = [
+  { label: "7. Nguyễn Thị Yến Nhi (L12)", email: "nhi.nty@mda.edu.vn" },
+  { label: "8. Nguyễn Tấn Dũng (L12)", email: "dung.nt@mda.edu.vn" },
+  { label: "9. Trần Văn Tuấn Anh (L12)", email: "anh.tvt@mda.edu.vn" },
+  { label: "10. Trần Nguyên Minh Ngọc (L11)", email: "ngoc.tnm@mda.edu.vn" },
+  { label: "11. Đỗ Thị Thùy Trang (L11)", email: "trang.dtt@mda.edu.vn" },
+  { label: "12. Lê Hùng Thiên (L10)", email: "thien.lh@mda.edu.vn" },
+  { label: "13. Phạm Thị Quỳnh Anh (L10)", email: "anh.ptq@mda.edu.vn" },
 ];
 
 export default function DangNhapPage() {
@@ -157,8 +175,30 @@ export default function DangNhapPage() {
     }
   }
 
+  async function handleQuickLogin(targetEmail: string) {
+    setMode("login");
+    setEmail(targetEmail);
+    setPassword("Mda@2026!");
+    setError("");
+    setLoading(true);
+    try {
+      const res = await apiFetch("/auth/login", {
+        method: "POST",
+        body: JSON.stringify({
+          email: targetEmail,
+          password: "Mda@2026!",
+        }),
+      });
+      redirectAfterAuth(res);
+    } catch (err: any) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  }
+
   return (
-    <div className="max-w-md mx-auto px-4 py-10">
+    <div className="max-w-lg mx-auto px-4 py-8">
       <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-6 space-y-5">
         <div className="text-center">
           <h1 className="text-xl font-bold text-primary-dark">
@@ -428,26 +468,74 @@ export default function DangNhapPage() {
           <span>Tiếp tục với tài khoản Google</span>
         </button>
 
-        {/* Tài khoản mẫu thử nghiệm 5 vai trò */}
-        <div className="pt-3 border-t border-slate-200">
-          <div className="text-[11px] font-semibold text-slate-500 mb-2">
-            Điền nhanh tài khoản mẫu (5 vai trò • Mật khẩu: <code className="text-primary">Mda@2026!</code>):
+        {/* Đăng nhập nhanh 1 chạm: 4 vai trò Cán bộ + 13 bộ Học sinh (25 ảnh thật) */}
+        <div className="pt-3.5 border-t border-slate-200 space-y-3">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-bold text-primary-dark">
+              Đăng nhập nhanh 1 chạm (Mật khẩu: <code className="text-primary">Mda@2026!</code>)
+            </span>
+            <span className="text-[10px] text-slate-400">Bấm tên để vào thẳng</span>
           </div>
-          <div className="flex flex-wrap gap-1.5">
-            {DEMO_ACCOUNTS.map((acc) => (
-              <button
-                key={acc.email}
-                type="button"
-                onClick={() => {
-                  setMode("login");
-                  setEmail(acc.email);
-                  setPassword("Mda@2026!");
-                }}
-                className="text-[11px] px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-primary-light hover:text-primary text-slate-700 transition"
-              >
-                {acc.label}
-              </button>
-            ))}
+
+          <div>
+            <div className="text-[11px] font-semibold text-slate-500 mb-1.5">
+              Cổng Cán bộ &amp; Quản trị:
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {STAFF_QUICK_ACCOUNTS.map((acc) => (
+                <button
+                  key={acc.email}
+                  type="button"
+                  disabled={loading}
+                  onClick={() => handleQuickLogin(acc.email)}
+                  className="text-[11px] px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-primary hover:text-white text-primary-dark border border-indigo-200 font-semibold transition"
+                >
+                  {acc.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <div className="text-[11px] font-semibold text-slate-500 mb-1.5">
+              6 Bộ Học sinh đủ 3 năm Lớp 10–11–12 (18 ảnh học bạ thật):
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+              {STUDENT_3Y_ACCOUNTS.map((acc) => (
+                <button
+                  key={acc.email}
+                  type="button"
+                  disabled={loading}
+                  onClick={() => handleQuickLogin(acc.email)}
+                  className={`text-left text-[11px] px-2.5 py-1.5 rounded-lg border font-medium transition truncate ${
+                    acc.highlight
+                      ? "bg-amber-50 hover:bg-amber-100 text-amber-900 border-amber-300"
+                      : "bg-sky-50/70 hover:bg-primary-light hover:text-primary text-slate-800 border-sky-200"
+                  }`}
+                >
+                  {acc.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <div className="text-[11px] font-semibold text-slate-500 mb-1.5">
+              7 Bộ Học sinh lẻ 1 năm (7 ảnh học bạ thật còn lại):
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {STUDENT_1Y_ACCOUNTS.map((acc) => (
+                <button
+                  key={acc.email}
+                  type="button"
+                  disabled={loading}
+                  onClick={() => handleQuickLogin(acc.email)}
+                  className="text-[11px] px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-primary-light hover:text-primary text-slate-700 border border-slate-200 transition"
+                >
+                  {acc.label}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
       </div>

@@ -1,0 +1,16 @@
+.git
+.gitignore
+.env
+.env.*
+backend/.venv
+backend/.pytest_cache
+backend/__pycache__
+backend/*.db
+backend/*.db-*
+backend/storage_data
+frontend
+docs
+loadtest
+infra
+cloudflared.exe
+*.bat

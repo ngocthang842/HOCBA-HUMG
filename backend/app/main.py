@@ -12,6 +12,9 @@ from app.core.config import ROOT_DIR, settings
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     intent_classifier.load_or_bootstrap()
+    from app.services.cloud_bootstrap import ensure_cloud_ready
+
+    await ensure_cloud_ready()
     yield
 
 
@@ -24,6 +27,7 @@ app = FastAPI(
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origin_list,
+    allow_origin_regex=r"https?://.*\.(trycloudflare\.com|ngrok-free\.app|vercel\.app|onrender\.com|hf\.space)",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -34,14 +38,21 @@ app.add_middleware(
 async def security_headers_middleware(request: Request, call_next):
     response = await call_next(request)
     response.headers["X-Content-Type-Options"] = "nosniff"
-    response.headers["X-Frame-Options"] = "SAMEORIGIN"
+    response.headers["Content-Security-Policy"] = (
+        "frame-ancestors 'self' https://huggingface.co https://*.hf.space https://*.vercel.app"
+    )
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
     return response
 
 
 @app.get("/health")
 async def health():
-    return {"status": "ok", "app": settings.APP_NAME, "ocr_provider": settings.OCR_PROVIDER}
+    return {
+        "status": "ok",
+        "app": settings.APP_NAME,
+        "ocr_provider": settings.OCR_PROVIDER,
+        "db_mode": "postgresql" if settings.is_postgres else "sqlite",
+    }
 
 
 assets_dir = ROOT_DIR / "assets"

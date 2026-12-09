@@ -12,29 +12,68 @@ const UPDATE_TEMPLATES = [
   "Một số ô điểm sửa tay chưa khớp với ảnh học bạ gốc.",
 ];
 
+const STATUS_BADGE_MAP: Record<string, { label: string; cls: string }> = {
+  DRAFT: { label: "Mới tải ảnh (Nháp)", cls: "bg-sky-100 text-sky-800" },
+  SUBMITTED: { label: "Đã nộp (Chờ duyệt)", cls: "bg-blue-100 text-blue-800" },
+  REVIEWING: { label: "Đang đối soát", cls: "bg-indigo-100 text-indigo-800" },
+  APPROVED: { label: "Đã duyệt", cls: "bg-emerald-100 text-emerald-800" },
+  NEED_UPDATE: { label: "Yêu cầu bổ sung", cls: "bg-amber-100 text-amber-800" },
+  PROPOSE_REJECT: { label: "Đề xuất từ chối", cls: "bg-rose-100 text-rose-800" },
+  REJECTED: { label: "Từ chối", cls: "bg-red-100 text-red-800" },
+  ADMITTED: { label: "Trúng tuyển sơ tuyển", cls: "bg-teal-100 text-teal-800" },
+  CONFIRMED: { label: "Đã xác nhận nhập học", cls: "bg-emerald-200 text-emerald-900" },
+};
+
 export default function ReviewQueuePage() {
   const [queue, setQueue] = useState<any[]>([]);
+  const [scope, setScope] = useState<"queue" | "all">("queue");
+  const [loadingQueue, setLoadingQueue] = useState<boolean>(true);
+  const [loadingDetail, setLoadingDetail] = useState<boolean>(false);
   const [detail, setDetail] = useState<any>(null);
   const [activeGrade, setActiveGrade] = useState<number>(12);
   const [showBoxes, setShowBoxes] = useState<boolean>(true);
   const [reason, setReason] = useState<string>("");
   const [msg, setMsg] = useState<string>("");
 
-  const loadQueue = useCallback(() => {
-    apiFetch("/staff/queue")
-      .then((res) => setQueue(res.items || []))
-      .catch(() => null);
+  const loadQueue = useCallback(
+    (targetScope: "queue" | "all" = scope) => {
+      setLoadingQueue(true);
+      apiFetch(`/staff/queue?scope=${targetScope}`)
+        .then((res) => setQueue(res.items || []))
+        .catch(() => null)
+        .finally(() => setLoadingQueue(false));
+    },
+    [scope]
+  );
+
+  useEffect(() => {
+    loadQueue(scope);
+  }, [loadQueue, scope]);
+
+  const openProfile = useCallback(async (id: number) => {
+    setLoadingDetail(true);
+    try {
+      const d = await apiFetch(`/staff/profiles/${id}`);
+      setDetail(d);
+      setReason(d.reviewer_note || "");
+      const docsWithImg = (d.documents || []).filter((doc: any) => Boolean(doc.image_url));
+      if (docsWithImg.length > 0 && !docsWithImg.some((doc: any) => doc.grade_level === 12)) {
+        setActiveGrade(docsWithImg[0].grade_level);
+      } else {
+        setActiveGrade(12);
+      }
+    } finally {
+      setLoadingDetail(false);
+    }
   }, []);
 
   useEffect(() => {
-    loadQueue();
-  }, [loadQueue]);
-
-  async function openProfile(id: number) {
-    const d = await apiFetch(`/staff/profiles/${id}`);
-    setDetail(d);
-    setReason(d.reviewer_note || "");
-  }
+    if (typeof window === "undefined") return;
+    const pidParam = new URLSearchParams(window.location.search).get("profile_id");
+    if (pidParam && /^\d+$/.test(pidParam)) {
+      openProfile(Number(pidParam)).catch(() => null);
+    }
+  }, [openProfile]);
 
   async function claimNext() {
     setMsg("");
@@ -108,12 +147,36 @@ export default function ReviewQueuePage() {
             Khóa hồ sơ 15 phút (SKIP LOCKED) • Phím tắt: <strong>N</strong> (Nhận tiếp) · <strong>A</strong> (Duyệt) · <strong>R</strong> (Yêu cầu bổ sung)
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex rounded-xl border border-slate-200 bg-white p-0.5 text-xs">
+            <button
+              onClick={() => {
+                setDetail(null);
+                setScope("queue");
+              }}
+              className={`px-3 py-1.5 rounded-lg font-semibold transition ${
+                scope === "queue" ? "bg-primary text-white" : "text-slate-600 hover:bg-slate-50"
+              }`}
+            >
+              Chờ duyệt & Mới tải ảnh
+            </button>
+            <button
+              onClick={() => {
+                setDetail(null);
+                setScope("all");
+              }}
+              className={`px-3 py-1.5 rounded-lg font-semibold transition ${
+                scope === "all" ? "bg-primary text-white" : "text-slate-600 hover:bg-slate-50"
+              }`}
+            >
+              Tất cả (gồm Đã duyệt)
+            </button>
+          </div>
           <button
-            onClick={loadQueue}
+            onClick={() => loadQueue(scope)}
             className="px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-semibold flex items-center gap-1.5"
           >
-            <RefreshCw className="w-3.5 h-3.5" /> Làm mới ({queue.length})
+            <RefreshCw className={`w-3.5 h-3.5 ${loadingQueue ? "animate-spin" : ""}`} /> Làm mới ({queue.length})
           </button>
           <button
             onClick={claimNext}
@@ -130,6 +193,12 @@ export default function ReviewQueuePage() {
         </div>
       )}
 
+      {loadingDetail && !detail && (
+        <div className="p-6 rounded-2xl bg-white border border-slate-200 text-center text-sm text-slate-500">
+          Đang tải ảnh học bạ và bảng điểm nhận diện...
+        </div>
+      )}
+
       {!detail ? (
         <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
           <table className="w-full text-sm">
@@ -137,6 +206,7 @@ export default function ReviewQueuePage() {
               <tr className="bg-slate-100 text-left text-xs text-slate-600">
                 <th className="py-3 px-4">Mã hồ sơ</th>
                 <th className="py-3 px-4">Họ tên thí sinh</th>
+                <th className="py-3 px-4">Trạng thái & Ảnh</th>
                 <th className="py-3 px-4">NV1</th>
                 <th className="py-3 px-4">Mức rủi ro</th>
                 <th className="py-3 px-4">Trạng thái khóa</th>
@@ -144,21 +214,38 @@ export default function ReviewQueuePage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {queue.length === 0 ? (
+              {loadingQueue && queue.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-8 text-center text-slate-400 text-sm">
+                  <td colSpan={7} className="py-8 text-center text-slate-400 text-sm">
+                    Đang tải danh sách hồ sơ...
+                  </td>
+                </tr>
+              ) : queue.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="py-8 text-center text-slate-400 text-sm">
                     Hàng đợi hiện trống.
                   </td>
                 </tr>
               ) : (
-                queue.map((item) => (
+                queue.map((item) => {
+                  const stMeta = STATUS_BADGE_MAP[item.status] || {
+                    label: item.status,
+                    cls: "bg-slate-100 text-slate-700",
+                  };
+                  return (
                   <tr key={item.id} className="hover:bg-slate-50">
                     <td className="py-3 px-4 font-mono font-bold text-primary-dark">
                       {item.profile_code || `#${item.id}`}
                     </td>
                     <td className="py-3 px-4 font-medium">{item.full_name}</td>
                     <td className="py-3 px-4 text-xs">
-                      {item.nv1_major} ({item.nv1_score?.toFixed(2)}đ)
+                      <span className={`inline-block px-2 py-0.5 rounded-full font-semibold ${stMeta.cls}`}>
+                        {stMeta.label}
+                      </span>
+                      <span className="ml-1.5 text-slate-500">({item.doc_count ?? 0} ảnh)</span>
+                    </td>
+                    <td className="py-3 px-4 text-xs">
+                      {item.nv1_major ? `${item.nv1_major} (${item.nv1_score?.toFixed(2)}đ)` : "Chưa chọn NV"}
                     </td>
                     <td className="py-3 px-4 text-xs space-x-1.5">
                       {item.red_alerts > 0 && (
@@ -193,7 +280,8 @@ export default function ReviewQueuePage() {
                       </button>
                     </td>
                   </tr>
-                ))
+                  );
+                })
               )}
             </tbody>
           </table>

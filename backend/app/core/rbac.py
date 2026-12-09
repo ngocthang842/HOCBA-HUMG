@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from types import SimpleNamespace
 from typing import Callable, Optional
 
 from fastapi import Depends, HTTPException, status
@@ -7,6 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.core.cache import cache_service
 from app.core.security import decode_token
 from app.db.session import get_db
 from app.models.auth import Role, RolePermission, User, UserRole, UserScope
@@ -117,6 +119,27 @@ async def get_current_user_context(
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Token không hợp lệ")
 
     user_id = int(payload["sub"])
+    cache_key = f"rbac:ctx:{user_id}"
+    cached = await cache_service.get_json(cache_key)
+    if cached is not None:
+        if not cached.get("is_active") or cached.get("is_locked"):
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Tài khoản bị khóa hoặc không tồn tại")
+        user_proxy = SimpleNamespace(
+            id=cached["id"],
+            email=cached.get("email"),
+            phone=cached.get("phone"),
+            full_name=cached.get("full_name", ""),
+            totp_enabled=bool(cached.get("totp_enabled", False)),
+            is_active=True,
+            is_locked=False,
+        )
+        return CurrentUserContext(
+            user=user_proxy,
+            roles=list(cached["roles"]),
+            permissions=set(cached["permissions"]),
+            scopes=[tuple(s) for s in cached["scopes"]],
+        )
+
     stmt = (
         select(User)
         .options(
@@ -143,6 +166,23 @@ async def get_current_user_context(
     scopes = [(s.scope_type, s.scope_value) for s in user.user_scopes]
     if not scopes and ("SUPER_ADMIN" in roles or "ADMISSION_MANAGER" in roles or "AUDITOR" in roles):
         scopes = [("ALL", "*")]
+
+    await cache_service.set_json(
+        cache_key,
+        {
+            "id": user.id,
+            "email": user.email,
+            "phone": user.phone,
+            "full_name": user.full_name,
+            "totp_enabled": bool(user.totp_enabled),
+            "is_active": bool(user.is_active),
+            "is_locked": bool(user.is_locked),
+            "roles": roles,
+            "permissions": sorted(permissions),
+            "scopes": [list(s) for s in scopes],
+        },
+        ttl_seconds=120,
+    )
 
     return CurrentUserContext(user=user, roles=roles, permissions=permissions, scopes=scopes)
 

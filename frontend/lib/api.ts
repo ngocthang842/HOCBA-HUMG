@@ -1,10 +1,42 @@
-export const API_BASE =
+export const STATIC_API_BASE =
   process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api/v1";
 
-export const BACKEND_ORIGIN = API_BASE.replace(/\/api\/v1\/?$/, "");
+const DEFAULT_HF_BACKEND =
+  process.env.NEXT_PUBLIC_CLOUD_BACKEND_ORIGIN ||
+  "https://thangwinai66-humg-ocr-backend.hf.space";
+
+function isVercelBrowserHost(): boolean {
+  if (typeof window === "undefined") return false;
+  return window.location.hostname.endsWith(".vercel.app");
+}
+
+function isRemoteBrowserHost(): boolean {
+  if (typeof window === "undefined") return false;
+  const h = window.location.hostname;
+  return h !== "localhost" && h !== "127.0.0.1";
+}
+
+export function getApiBase(): string {
+  // Khi truy cập qua Vercel / Cloudflare Tunnel / LAN IP -> đi qua Next.js rewrite cùng domain (/api/v1)
+  // giúp triệt tiêu 100% lỗi CORS preflight và lỗi vẽ Canvas cắt ảnh mini-crop!
+  if (isRemoteBrowserHost()) {
+    return "/api/v1";
+  }
+  return STATIC_API_BASE;
+}
+
+export const API_BASE = STATIC_API_BASE;
+
+export const BACKEND_ORIGIN = STATIC_API_BASE.replace(/\/api\/v1\/?$/, "");
 
 export function resolveBackendUrl(url: string | null | undefined): string {
   if (!url) return "";
+  if (isRemoteBrowserHost()) {
+    if (url.startsWith("http://localhost:8000") || url.startsWith("http://127.0.0.1:8000")) {
+      return url.replace(/^http:\/\/(localhost|127\.0\.0\.1):8000/, "");
+    }
+    if (url.startsWith("/")) return url;
+  }
   if (url.startsWith("http://") || url.startsWith("https://")) return url;
   return `${BACKEND_ORIGIN}${url}`;
 }
@@ -55,10 +87,15 @@ export async function apiFetch<T = any>(
     headers.set("Authorization", `Bearer ${token}`);
   }
 
-  const res = await fetch(`${API_BASE}${path}`, {
+  const isLargeUploadOnVercel =
+    isVercelBrowserHost() && options.body instanceof FormData;
+  const base = isLargeUploadOnVercel
+    ? `${DEFAULT_HF_BACKEND.replace(/\/+$/, "")}/api/v1`
+    : getApiBase();
+  const res = await fetch(`${base}${path}`, {
     ...options,
     headers,
-    credentials: "include",
+    credentials: isLargeUploadOnVercel ? "omit" : "same-origin",
   });
 
   if (!res.ok) {

@@ -160,10 +160,10 @@ async def _recompute_wishes(db: AsyncSession, profile: AdmissionProfile) -> list
         scores_by_grade.setdefault(s.grade_level, {})[s.subject_code] = val
 
     avgs = calc_subject_averages(scores_by_grade)
-    combos_res = (await db.execute(select(SubjectCombination))).scalars().all()
-    cmap = {c.code: c.subject_codes for c in combos_res}
-    majors_res = (await db.execute(select(Major))).scalars().all()
-    major_map = {m.code: m for m in majors_res}
+    from app.core.cache import get_cached_combos_map, get_cached_majors_info
+
+    cmap = await get_cached_combos_map(db)
+    majors_info = await get_cached_majors_info(db)
 
     wishes = (
         await db.execute(
@@ -184,8 +184,8 @@ async def _recompute_wishes(db: AsyncSession, profile: AdmissionProfile) -> list
             profile.conduct_12,
             combinations_map=cmap,
         )
-        m = major_map.get(w.major_code)
-        bench = m.benchmark_ref if m else 18.0
+        m_info = majors_info.get(w.major_code)
+        bench = m_info["benchmark_ref"] if m_info else 18.0
         if res_c:
             w.three_subject_score = res_c.three_subject_score
             w.priority_score = res_c.priority_score
@@ -225,8 +225,9 @@ async def _serialize_candidate_profile(db: AsyncSession, profile: AdmissionProfi
         await db.execute(select(PriorityProof).where(PriorityProof.profile_id == profile.id))
     ).scalars().all()
 
-    majors_res = (await db.execute(select(Major))).scalars().all()
-    major_map = {m.code: m for m in majors_res}
+    from app.core.cache import get_cached_majors_info
+
+    majors_info = await get_cached_majors_info(db)
 
     # Candidate-safe document serialization (NO technical OCR/AI/confidence/bounding-box jargon!)
     doc_items = []
@@ -270,7 +271,8 @@ async def _serialize_candidate_profile(db: AsyncSession, profile: AdmissionProfi
                 "hk1": hk1_val,
                 "hk2": hk2_val,
                 "cn": cn_val,
-                "needs_check": ((s.conf < conf_min or formula_mismatch) and not s.is_edited),
+                "original_cn": s.ocr_cn,
+                "needs_check": False,
                 "is_edited": s.is_edited,
                 "cell_bbox": s.cell_bbox,
                 "hk1_bbox": s.hk1_bbox,
@@ -283,18 +285,18 @@ async def _serialize_candidate_profile(db: AsyncSession, profile: AdmissionProfi
 
     wish_items = []
     for w in wishes:
-        m = major_map.get(w.major_code)
+        m_info = majors_info.get(w.major_code)
         wish_items.append(
             {
                 "id": w.id,
                 "priority_order": w.priority_order,
                 "major_code": w.major_code,
-                "major_name": m.name if m else w.major_code,
+                "major_name": m_info["name"] if m_info else w.major_code,
                 "combo_code": w.combo_code,
                 "three_subject_score": w.three_subject_score,
                 "priority_score": w.priority_score,
                 "total_score": w.total_score,
-                "benchmark": m.benchmark_ref if m else 18.0,
+                "benchmark": m_info["benchmark_ref"] if m_info else 18.0,
                 "is_eligible": w.is_eligible,
                 "probability_label": w.probability_label,
                 "admission_status": w.admission_status,
@@ -310,7 +312,7 @@ async def _serialize_candidate_profile(db: AsyncSession, profile: AdmissionProfi
             "message": a.candidate_message,
         }
         for a in alerts
-        if a.candidate_message
+        if a.candidate_message and a.code != "LOW_CONFIDENCE"
     ]
 
     return {
@@ -347,7 +349,7 @@ async def _serialize_candidate_profile(db: AsyncSession, profile: AdmissionProfi
         "declaration_accepted": profile.declaration_accepted,
         "admission_confirmed": profile.admission_confirmed,
         "admitted_major_code": profile.admitted_major_code,
-        "admitted_major_name": major_map[profile.admitted_major_code].name if profile.admitted_major_code in major_map else None,
+        "admitted_major_name": (majors_info.get(profile.admitted_major_code) or {}).get("name") if profile.admitted_major_code else None,
         "admitted_combo_code": profile.admitted_combo_code,
         "admitted_score": profile.admitted_score,
         "reviewer_note": profile.reviewer_note,
@@ -672,8 +674,10 @@ async def update_candidate_scores(
             )
             db.add(sc)
 
-        sc.confirmed_hk1 = item.hk1
-        sc.confirmed_hk2 = item.hk2
+        if item.hk1 is not None:
+            sc.confirmed_hk1 = item.hk1
+        if item.hk2 is not None:
+            sc.confirmed_hk2 = item.hk2
         sc.confirmed_cn = item.cn
         if sc.ocr_cn is None or (item.cn is not None and abs(item.cn - sc.ocr_cn) > 0.01):
             sc.is_edited = True
@@ -779,6 +783,9 @@ async def submit_profile(
         request=request,
     )
     await db.commit()
+    from app.core.cache import cache_service
+
+    await cache_service.delete_prefix("staff:")
     return await _serialize_candidate_profile(db, profile)
 
 

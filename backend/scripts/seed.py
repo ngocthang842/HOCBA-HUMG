@@ -12,7 +12,8 @@ from app.core.config import ROOT_DIR, settings
 from app.core.rbac import ROLE_PERMISSIONS_MATRIX
 from app.core.security import encrypt_pii, hash_lookup, hash_password
 from app.core.vn_text import remove_accents
-from app.db.session import AsyncSessionLocal, Base, engine
+import app.db.session as db_session
+from app.db.session import AsyncSessionLocal, Base
 from app.models import (
     AdmissionProfile,
     AdmissionRound,
@@ -144,7 +145,7 @@ def _make_demo_transcript_bytes(student_name: str, class_name: str, subj_scores:
 
 
 async def run_seed() -> None:
-    async with engine.begin() as conn:
+    async with db_session.engine.begin() as conn:
         if settings.is_postgres:
             await conn.execute(text("CREATE EXTENSION IF NOT EXISTS pgcrypto"))
             await conn.execute(text("CREATE EXTENSION IF NOT EXISTS unaccent"))
@@ -525,7 +526,7 @@ async def run_seed() -> None:
 
         await db.commit()
         if settings.is_postgres:
-            async with engine.begin() as conn:
+            async with db_session.engine.begin() as conn:
                 await conn.execute(text("REFRESH MATERIALIZED VIEW mv_round_dashboard_stats"))
         print("Seed completed successfully! Default demo password:", settings.SEED_DEFAULT_PASSWORD)
 

@@ -11,8 +11,7 @@ from sklearn.model_selection import GroupKFold
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from app.chat.intent_classifier import DEFAULT_MODEL_PATH, MODEL_DIR, build_pipeline
-from app.chat.normalizer import normalize_query
+from app.chat.intent_classifier import DEFAULT_MODEL_PATH, MODEL_DIR, build_pipeline, featurize_query
 from app.core.config import ROOT_DIR
 
 
@@ -53,7 +52,7 @@ def train_and_evaluate(extra_samples: list[dict] | None = None) -> dict:
         for idx, s in enumerate(extra_samples, start=1):
             rows.append({"text": s["text"], "intent": s["intent"], "group_id": max_gid + idx})
 
-    texts = np.array([normalize_query(r["text"])[1] for r in rows])
+    texts = np.array([featurize_query(r["text"]) for r in rows])
     labels = np.array([r["intent"] for r in rows])
     groups = np.array([r["group_id"] for r in rows])
 

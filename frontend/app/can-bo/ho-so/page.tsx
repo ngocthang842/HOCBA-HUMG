@@ -1,8 +1,19 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import Link from "next/link";
 import { apiFetch } from "@/lib/api";
-import { Search } from "lucide-react";
+import { Eye, Search } from "lucide-react";
+
+const STATUS_LABELS: Record<string, string> = {
+  DRAFT: "Mới tải ảnh (Nháp)",
+  SUBMITTED: "Chờ duyệt",
+  REVIEWING: "Đang duyệt",
+  APPROVED: "Đã duyệt",
+  NEED_UPDATE: "Yêu cầu bổ sung",
+  ADMITTED: "Trúng tuyển sơ tuyển",
+  REJECTED: "Từ chối",
+};
 
 export default function AllProfilesPage() {
   const [q, setQ] = useState("");
@@ -57,6 +68,7 @@ export default function AllProfilesPage() {
           className="px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white"
         >
           <option value="">-- Mọi trạng thái --</option>
+          <option value="DRAFT">Mới tải ảnh (Bản nháp)</option>
           <option value="SUBMITTED">Đã nộp (Chờ duyệt)</option>
           <option value="REVIEWING">Đang duyệt</option>
           <option value="APPROVED">Đã duyệt</option>
@@ -92,8 +104,8 @@ export default function AllProfilesPage() {
               <th className="py-3 px-4">CCCD</th>
               <th className="py-3 px-4">SĐT</th>
               <th className="py-3 px-4">NV1</th>
-              <th className="py-3 px-4">Trạng thái</th>
-              <th className="py-3 px-4 text-right">Chi tiết</th>
+              <th className="py-3 px-4">Trạng thái & Ảnh</th>
+              <th className="py-3 px-4 text-right">Thao tác</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
@@ -103,18 +115,27 @@ export default function AllProfilesPage() {
                   {p.profile_code || `#${p.id}`}
                 </td>
                 <td className="py-3 px-4 font-medium">{p.full_name}</td>
-                <td className="py-3 px-4 font-mono text-xs">{p.cccd}</td>
-                <td className="py-3 px-4 text-xs">{p.phone}</td>
+                <td className="py-3 px-4 font-mono text-xs">{p.cccd || "—"}</td>
+                <td className="py-3 px-4 text-xs">{p.phone || "—"}</td>
                 <td className="py-3 px-4 text-xs">
-                  {p.nv1_major} ({p.nv1_score?.toFixed(2)})
+                  {p.nv1_major ? `${p.nv1_major} (${p.nv1_score?.toFixed(2)})` : "Chưa chọn"}
                 </td>
-                <td className="py-3 px-4 text-xs font-semibold">{p.status}</td>
-                <td className="py-3 px-4 text-right">
+                <td className="py-3 px-4 text-xs font-semibold">
+                  {STATUS_LABELS[p.status] || p.status}{" "}
+                  <span className="font-normal text-slate-500">({p.doc_count ?? 0} ảnh)</span>
+                </td>
+                <td className="py-3 px-4 text-right space-x-1.5 whitespace-nowrap">
+                  <Link
+                    href={`/can-bo/hang-doi?profile_id=${p.id}`}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-accent/15 text-accent-dark text-xs font-semibold hover:bg-accent/25"
+                  >
+                    <Eye className="w-3.5 h-3.5" /> Ảnh & OCR
+                  </Link>
                   <button
                     onClick={() => viewDetail(p.id)}
-                    className="px-3 py-1 rounded-lg bg-primary-light text-primary text-xs font-semibold"
+                    className="px-2.5 py-1 rounded-lg bg-primary-light text-primary text-xs font-semibold hover:bg-blue-100"
                   >
-                    Xem & Lịch sử
+                    Lịch sử
                   </button>
                 </td>
               </tr>
@@ -149,14 +170,24 @@ export default function AllProfilesPage() {
           <div className="bg-white rounded-2xl max-w-3xl w-full max-h-[85vh] overflow-y-auto p-6 space-y-4 shadow-2xl">
             <div className="flex justify-between items-center">
               <h2 className="font-bold text-lg text-primary-dark">
-                Hồ sơ {selected.profile_code} — {selected.full_name}
+                Hồ sơ {selected.profile_code || `#${selected.id}`} — {selected.full_name}
               </h2>
-              <button
-                onClick={() => setSelected(null)}
-                className="text-xs px-3 py-1 rounded-lg border"
-              >
-                Đóng
-              </button>
+              <div className="flex items-center gap-2">
+                {selected.can_view_images && (
+                  <Link
+                    href={`/can-bo/hang-doi?profile_id=${selected.id}`}
+                    className="text-xs px-3 py-1.5 rounded-lg bg-accent text-white font-semibold hover:bg-accent-dark"
+                  >
+                    Mở đối soát ảnh học bạ & OCR →
+                  </Link>
+                )}
+                <button
+                  onClick={() => setSelected(null)}
+                  className="text-xs px-3 py-1.5 rounded-lg border"
+                >
+                  Đóng
+                </button>
+              </div>
             </div>
             <div className="grid grid-cols-2 gap-3 text-xs bg-surface p-3.5 rounded-xl">
               <div>CCCD: <strong>{selected.cccd}</strong></div>

@@ -97,6 +97,7 @@ async def upsert_major(payload: MajorUpsertRequest, ctx: CurrentUserContext = De
     m.benchmark_ref = payload.benchmark_ref
     m.note = payload.note
     await cache_service.delete_prefix("public:majors")
+    await cache_service.delete_prefix("catalog:")
     await db.commit()
     return {"message": "Đã lưu ngành học", "code": m.code}
 
@@ -164,6 +165,7 @@ async def import_catalog_excel(
 
     db.add(DataImport(actor_id=ctx.user.id, job_type="CATALOG_EXCEL", file_key=file.filename or "import.xlsx", summary={"imported": len(valid_rows)}))
     await cache_service.delete_prefix("public:majors")
+    await cache_service.delete_prefix("catalog:")
     await db.commit()
     return {"status": "DONE", "imported": len(valid_rows), "errors": []}
 

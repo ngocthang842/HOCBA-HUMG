@@ -55,3 +55,33 @@ class CacheService:
 
 
 cache_service = CacheService()
+
+
+async def get_cached_majors_info(db) -> dict[str, dict]:
+    """Cache mapping major_code -> {name, benchmark_ref} for 5 minutes to avoid repeated catalog queries."""
+    key = "catalog:majors_info"
+    cached = await cache_service.get_json(key)
+    if cached is not None:
+        return cached
+    from sqlalchemy import select
+    from app.models.catalog import Major
+
+    rows = (await db.execute(select(Major.code, Major.name, Major.benchmark_ref))).all()
+    info = {code: {"name": name, "benchmark_ref": float(bench or 18.0)} for code, name, bench in rows}
+    await cache_service.set_json(key, info, ttl_seconds=300)
+    return info
+
+
+async def get_cached_combos_map(db) -> dict[str, list[str]]:
+    """Cache combination_code -> subject_codes for 5 minutes."""
+    key = "catalog:combos_map"
+    cached = await cache_service.get_json(key)
+    if cached is not None:
+        return cached
+    from sqlalchemy import select
+    from app.models.catalog import SubjectCombination
+
+    rows = (await db.execute(select(SubjectCombination.code, SubjectCombination.subject_codes))).all()
+    cmap = {code: list(scodes or []) for code, scodes in rows}
+    await cache_service.set_json(key, cmap, ttl_seconds=300)
+    return cmap

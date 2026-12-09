@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { API_BASE, apiFetch, getAccessToken } from "@/lib/api";
+import { apiFetch, getAccessToken, getApiBase } from "@/lib/api";
 import { AlertTriangle, CheckCircle2, Download, Edit3, Award } from "lucide-react";
 
 const TRACKER_STEPS = [
@@ -40,7 +40,7 @@ export default function MyProfilePage() {
   }, [router]);
 
   async function downloadPdf(endpoint: string, filename: string) {
-    const res = await fetch(`${API_BASE}${endpoint}`, {
+    const res = await fetch(`${getApiBase()}${endpoint}`, {
       headers: { Authorization: `Bearer ${getAccessToken()}` },
     });
     if (!res.ok) return;

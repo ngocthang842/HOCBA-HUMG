@@ -34,9 +34,9 @@ export function Header() {
       <div className="max-w-7xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-4">
         <Link href="/" className="flex items-center gap-3">
           <img
-            src="/assets/humg_header_logo.png"
-            alt="Trường Đại học Mỏ - Địa chất"
-            className="h-12 w-auto object-contain"
+            src="/assets/humg_logo_mark.png"
+            alt="Logo 60 năm Trường Đại học Mỏ - Địa chất"
+            className="h-12 w-12 rounded-full bg-white border border-blue-100 p-0.5 object-contain shadow-sm shrink-0"
           />
           <div>
             <div className="text-primary-dark font-bold text-base md:text-lg leading-tight uppercase">
