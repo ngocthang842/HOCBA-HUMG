@@ -732,6 +732,18 @@ async def submit_profile(
     if not wishes:
         raise HTTPException(status_code=400, detail="Bạn cần chọn ít nhất 1 nguyện vọng ngành xét tuyển")
 
+    invalid_wishes = [w for w in wishes if w.total_score is None]
+    if invalid_wishes:
+        bad = invalid_wishes[0]
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"Nguyện vọng {bad.priority_order} ({bad.major_code}) đang chọn tổ hợp {bad.combo_code} "
+                "nhưng bảng điểm của bạn không có đủ 3 môn thuộc tổ hợp này. "
+                "Vui lòng quay lại Bước 3 chọn tổ hợp hợp lệ rồi nộp lại."
+            ),
+        )
+
     # Assign unique MDA26-XXXXXX code from PostgreSQL sequence (or fallback counter)
     if not profile.profile_code:
         yy = str(rnd.year)[-2:]

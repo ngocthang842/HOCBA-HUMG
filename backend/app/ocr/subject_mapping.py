@@ -331,6 +331,7 @@ def canonicalize_subject_text(raw_name: str, is_pass_fail: bool = False) -> Tupl
             k in norm
             for k in (
                 "ktpl",
+                "kt pl",
                 "gdkt",
                 "kinh te",
                 "kin te",
@@ -343,7 +344,16 @@ def canonicalize_subject_text(raw_name: str, is_pass_fail: bool = False) -> Tupl
                 "p uat",
             )
         )
-        or ("giao duc" in norm and "kin" in norm and not is_pass_fail)
+        or (
+            "giao" in norm
+            and any(tok in norm for tok in ("duc", "du", "kt", "pl", "kin", "luat", "tdu"))
+            and not is_pass_fail
+            and len(norm) >= 8
+            and not any(
+                excl in norm
+                for excl in ("quoc", "phong", "phon", "an ninh", "ninh", "the chat", "the duc", "dia phuong", "cong dan")
+            )
+        )
     ):
         return "Giáo dục kinh tế và pháp luật", "KTPL"
 

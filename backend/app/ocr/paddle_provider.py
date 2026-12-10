@@ -317,13 +317,26 @@ class _HocBaInferenceEngine:
         )
 
     @staticmethod
-    def _crop_box(bgr: np.ndarray, bbox: List[float], pad_px: int = 1) -> np.ndarray:
+    def _crop_box(
+        bgr: np.ndarray,
+        bbox: List[float],
+        pad_x: int = 1,
+        pad_y: int = 1,
+        enhance_contrast: bool = False,
+    ) -> np.ndarray:
         h, w = bgr.shape[:2]
-        x1 = max(0, int(math.floor(bbox[0])) - pad_px)
-        y1 = max(0, int(math.floor(bbox[1])) - pad_px)
-        x2 = min(w, int(math.ceil(bbox[2])) + pad_px)
-        y2 = min(h, int(math.ceil(bbox[3])) + pad_px)
-        return bgr[y1:y2, x1:x2].copy()
+        x1 = max(0, int(math.floor(bbox[0])) - pad_x)
+        y1 = max(0, int(math.floor(bbox[1])) - pad_y)
+        x2 = min(w, int(math.ceil(bbox[2])) + pad_x)
+        y2 = min(h, int(math.ceil(bbox[3])) + pad_y)
+        crop = bgr[y1:y2, x1:x2].copy()
+        if enhance_contrast and crop.size > 0 and min(crop.shape[:2]) >= 8:
+            lab = cv2.cvtColor(crop, cv2.COLOR_BGR2LAB)
+            l_ch, a_ch, b_ch = cv2.split(lab)
+            clahe = cv2.createCLAHE(clipLimit=1.8, tileGridSize=(4, 4))
+            l_eq = clahe.apply(l_ch)
+            crop = cv2.cvtColor(cv2.merge((l_eq, a_ch, b_ch)), cv2.COLOR_LAB2BGR)
+        return crop
 
     def run_raw(self, bgr: np.ndarray) -> List[Dict[str, Any]]:
         with self.lock:
@@ -335,8 +348,20 @@ class _HocBaInferenceEngine:
                 if d["class_name"] in ("ten_mon", "tieu_de_cot", "ho_ten", "lop")
             ]
 
-            score_crops = [self._crop_box(bgr, dets[i]["bbox"]) for i in score_indices]
-            text_crops = [self._crop_box(bgr, dets[i]["bbox"]) for i in text_indices]
+            score_crops = [self._crop_box(bgr, dets[i]["bbox"], pad_x=1, pad_y=1) for i in score_indices]
+            text_crops = []
+            for i in text_indices:
+                cname = dets[i]["class_name"]
+                if cname == "lop":
+                    text_crops.append(
+                        self._crop_box(bgr, dets[i]["bbox"], pad_x=5, pad_y=2, enhance_contrast=True)
+                    )
+                elif cname == "ho_ten":
+                    text_crops.append(
+                        self._crop_box(bgr, dets[i]["bbox"], pad_x=9, pad_y=3, enhance_contrast=False)
+                    )
+                else:
+                    text_crops.append(self._crop_box(bgr, dets[i]["bbox"], pad_x=1, pad_y=1))
 
             score_res = self.ocr_score.recognize_batch(score_crops)
             text_res = self.ocr_text.recognize_batch(text_crops)

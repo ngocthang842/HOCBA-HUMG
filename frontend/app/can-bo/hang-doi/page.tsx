@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { apiFetch, resolveBackendUrl } from "@/lib/api";
 import { BboxMiniCrop } from "@/components/BboxMiniCrop";
 import { AlertTriangle, Check, Eye, Play, RefreshCw, XCircle } from "lucide-react";
@@ -32,8 +32,18 @@ export default function ReviewQueuePage() {
   const [detail, setDetail] = useState<any>(null);
   const [activeGrade, setActiveGrade] = useState<number>(12);
   const [showBoxes, setShowBoxes] = useState<boolean>(true);
+  const [activeScoreId, setActiveScoreId] = useState<number | null>(null);
+  const [activeHighlight, setActiveHighlight] = useState<number[] | null>(null);
+  const [activeSubjectBox, setActiveSubjectBox] = useState<number[] | null>(null);
+  const staffImageRef = useRef<HTMLDivElement | null>(null);
   const [reason, setReason] = useState<string>("");
   const [msg, setMsg] = useState<string>("");
+
+  useEffect(() => {
+    setActiveScoreId(null);
+    setActiveHighlight(null);
+    setActiveSubjectBox(null);
+  }, [activeGrade, detail?.id]);
 
   const loadQueue = useCallback(
     (targetScope: "queue" | "all" = scope) => {
@@ -137,6 +147,36 @@ export default function ReviewQueuePage() {
 
   const activeDoc = detail?.documents?.find((d: any) => d.grade_level === activeGrade);
   const gradeScores = (detail?.scores || []).filter((s: any) => s.grade_level === activeGrade);
+
+  function focusScoreOnReview(s: any) {
+    setActiveScoreId(s?.id ?? null);
+    const cellBbox: number[] | null = Array.isArray(s?.cell_bbox) && s.cell_bbox.length === 4 ? s.cell_bbox : null;
+    setActiveHighlight(cellBbox);
+    if (!cellBbox) {
+      setActiveSubjectBox(null);
+      return;
+    }
+    const cellCy = cellBbox[1] + cellBbox[3] * 0.5;
+    const monBoxes = (activeDoc?.boxes || []).filter(
+      (b: any) => b.cls === "ten_mon" && Array.isArray(b.bbox) && b.bbox.length === 4
+    );
+    let bestMon: number[] | null = null;
+    let bestDist = 0.06;
+    for (const mb of monBoxes) {
+      const mCy = mb.bbox[1] + mb.bbox[3] * 0.5;
+      const dist = Math.abs(mCy - cellCy);
+      if (dist < bestDist) {
+        bestDist = dist;
+        bestMon = mb.bbox;
+      }
+    }
+    setActiveSubjectBox(bestMon);
+    if (staffImageRef.current) {
+      const el = staffImageRef.current;
+      const targetTop = Math.max(0, cellBbox[1] * el.scrollHeight - el.clientHeight / 2);
+      el.scrollTo({ top: targetTop, behavior: "smooth" });
+    }
+  }
 
   return (
     <div className="space-y-5">
@@ -335,7 +375,14 @@ export default function ReviewQueuePage() {
                     />
                   </div>
                   <div>
-                    <div className="text-[11px] text-slate-500">Vùng cắt Lớp ({activeDoc.ocr_class_name})</div>
+                    <div className="text-[11px] text-slate-500">
+                      Vùng cắt Lớp (
+                      {(() => {
+                        const m = String(activeDoc.ocr_class_name || "").match(/(10|11|12)/);
+                        return m ? `Lớp ${m[1]}` : `Lớp ${activeGrade}`;
+                      })()}
+                      )
+                    </div>
                     <BboxMiniCrop
                       imageUrl={activeDoc.image_url}
                       bbox={activeDoc.class_bbox}
@@ -383,7 +430,7 @@ export default function ReviewQueuePage() {
                 </button>
               </div>
 
-              <div className="max-h-[600px] overflow-auto rounded-xl border border-slate-200 bg-slate-100 p-2">
+              <div ref={staffImageRef} className="max-h-[600px] overflow-auto rounded-xl border border-slate-200 bg-slate-100 p-2">
                 {activeDoc?.image_url ? (
                   <div className="relative">
                     <img
@@ -411,6 +458,67 @@ export default function ReviewQueuePage() {
                           }}
                         />
                       ))}
+
+                    {/* Dải gióng ngang mảnh gọn nối từ tên môn học sang ô điểm đang chọn */}
+                    {activeHighlight && (
+                      <>
+                        {(() => {
+                          const leftX = activeSubjectBox ? activeSubjectBox[0] : Math.max(0.03, activeHighlight[0] - 0.35);
+                          const rightX = activeHighlight[0] + activeHighlight[2];
+                          const topY = activeSubjectBox ? Math.min(activeSubjectBox[1], activeHighlight[1]) : activeHighlight[1];
+                          const botY = activeSubjectBox
+                            ? Math.max(activeSubjectBox[1] + activeSubjectBox[3], activeHighlight[1] + activeHighlight[3])
+                            : activeHighlight[1] + activeHighlight[3];
+                          const yMid = (topY + botY) * 0.5;
+                          const lineLeft = activeSubjectBox ? activeSubjectBox[0] + activeSubjectBox[2] : leftX;
+                          const lineRight = activeHighlight[0];
+                          return (
+                            <>
+                              <div
+                                className="absolute bg-amber-300/10 border-y border-amber-400/35 pointer-events-none"
+                                style={{
+                                  left: `${leftX * 100}%`,
+                                  top: `${topY * 100}%`,
+                                  width: `${Math.max(0, rightX - leftX) * 100}%`,
+                                  height: `${Math.max(0.012, botY - topY) * 100}%`,
+                                }}
+                              />
+                              {lineRight > lineLeft && (
+                                <div
+                                  className="absolute border-t border-dashed border-amber-500/80 pointer-events-none"
+                                  style={{
+                                    left: `${lineLeft * 100}%`,
+                                    top: `${yMid * 100}%`,
+                                    width: `${(lineRight - lineLeft) * 100}%`,
+                                    height: 0,
+                                  }}
+                                />
+                              )}
+                            </>
+                          );
+                        })()}
+                        {activeSubjectBox && (
+                          <div
+                            className="absolute border-[1.5px] border-emerald-500 bg-emerald-400/15 rounded pointer-events-none"
+                            style={{
+                              left: `${activeSubjectBox[0] * 100}%`,
+                              top: `${activeSubjectBox[1] * 100}%`,
+                              width: `${activeSubjectBox[2] * 100}%`,
+                              height: `${activeSubjectBox[3] * 100}%`,
+                            }}
+                          />
+                        )}
+                        <div
+                          className="absolute border-[1.5px] border-amber-500 bg-amber-400/20 ring-1 ring-amber-300 rounded pointer-events-none"
+                          style={{
+                            left: `${activeHighlight[0] * 100}%`,
+                            top: `${activeHighlight[1] * 100}%`,
+                            width: `${activeHighlight[2] * 100}%`,
+                            height: `${activeHighlight[3] * 100}%`,
+                          }}
+                        />
+                      </>
+                    )}
                   </div>
                 ) : (
                   <div className="h-64 flex items-center justify-center text-xs text-slate-400">
@@ -443,10 +551,19 @@ export default function ReviewQueuePage() {
                           s.ocr_cn != null &&
                           s.confirmed_cn != null &&
                           Math.abs(s.ocr_cn - s.confirmed_cn) > 0.01;
+                        const isFocused = activeScoreId === s.id;
                         return (
                           <tr
                             key={s.id}
-                            className={diff ? "bg-amber-50 font-semibold" : "hover:bg-slate-50"}
+                            onClick={() => focusScoreOnReview(s)}
+                            title="Bấm để sáng ô điểm và gióng ngang sang tên môn học"
+                            className={`cursor-pointer transition ${
+                              isFocused
+                                ? "bg-amber-100/90 ring-1 ring-inset ring-amber-400 font-semibold"
+                                : diff
+                                ? "bg-amber-50 font-semibold hover:bg-amber-100/60"
+                                : "hover:bg-slate-50"
+                            }`}
                           >
                             <td className="py-1.5 px-2.5">{s.subject_name}</td>
                             <td className="py-1.5 px-2 text-center">
@@ -456,6 +573,7 @@ export default function ReviewQueuePage() {
                                   bbox={s.cell_bbox}
                                   width={64}
                                   height={26}
+                                  onClick={() => focusScoreOnReview(s)}
                                 />
                               </div>
                             </td>

@@ -380,14 +380,19 @@ export default function CandidateWizardPage() {
   }
 
   function focusRegionOnImage(bbox: number[] | null | undefined) {
-    if (!bbox || bbox.length !== 4) return;
+    if (!bbox || bbox.length !== 4) {
+      setActiveHighlight(null);
+      return;
+    }
     setActiveHighlight(bbox);
     setZoom(1.35);
-    if (imageContainerRef.current) {
-      const el = imageContainerRef.current;
-      const targetTop = Math.max(0, bbox[1] * el.scrollHeight - el.clientHeight / 2);
-      el.scrollTo({ top: targetTop, behavior: "smooth" });
-    }
+    setTimeout(() => {
+      if (imageContainerRef.current) {
+        const el = imageContainerRef.current;
+        const targetTop = Math.max(0, bbox[1] * el.scrollHeight - el.clientHeight / 2);
+        el.scrollTo({ top: targetTop, behavior: "smooth" });
+      }
+    }, 35);
   }
 
   // Computed scores & combos for Step 2 & Step 3
@@ -444,6 +449,31 @@ export default function CandidateWizardPage() {
     const subs = COMBINATION_SUBJECTS[code];
     if (!subs) return code;
     return subs.map((s) => SUBJECT_NAMES[s] || s).join(", ");
+  }
+
+  function getMissingSubjectsForCombo(code: string): string[] {
+    const subs = COMBINATION_SUBJECTS[code];
+    if (!subs) return [];
+    return subs
+      .filter((s) => subjectAvgs[s] === undefined || subjectAvgs[s] === null)
+      .map((s) => SUBJECT_NAMES[s] || s);
+  }
+
+  function findInvalidComboWish(): { idx: number; majorName: string; combo: string; missing: string[] } | null {
+    for (let i = 0; i < wishes.length; i++) {
+      const w = wishes[i];
+      const missing = getMissingSubjectsForCombo(w.combo_code);
+      if (missing.length > 0 || !COMBINATION_SUBJECTS[w.combo_code]) {
+        const m = majors.find((x) => x.code === w.major_code);
+        return {
+          idx: i + 1,
+          majorName: m?.name || w.major_code,
+          combo: w.combo_code,
+          missing,
+        };
+      }
+    }
+    return null;
   }
 
   function addWishByMajor(majorCode: string) {
@@ -538,6 +568,20 @@ export default function CandidateWizardPage() {
 
   async function handleSubmitApplication() {
     setErrorMsg("");
+    if (wishes.length === 0) {
+      setErrorMsg("Vui lòng chọn ít nhất 1 nguyện vọng ngành ở Bước 3 trước khi nộp.");
+      setStep(3);
+      return;
+    }
+    const invalidWish = findInvalidComboWish();
+    if (invalidWish) {
+      const missStr = invalidWish.missing.length > 0 ? ` (thiếu môn: ${invalidWish.missing.join(", ")})` : "";
+      setErrorMsg(
+        `Nguyện vọng ${invalidWish.idx} (${invalidWish.majorName}) đang chọn tổ hợp ${invalidWish.combo} nhưng bạn không có môn học của tổ hợp này${missStr}. Vui lòng chọn lại tổ hợp hợp lệ rồi nộp lại!`
+      );
+      setStep(3);
+      return;
+    }
     setSubmitting(true);
     try {
       await saveDraftSilent(5);
@@ -873,7 +917,12 @@ export default function CandidateWizardPage() {
               return (
                 <div
                   key={g}
-                  onClick={() => setActiveGrade(g)}
+                  onClick={() => {
+                    if (activeGrade !== g) {
+                      setActiveGrade(g);
+                      setActiveHighlight(null);
+                    }
+                  }}
                   className={`p-3 rounded-xl border cursor-pointer transition flex flex-col justify-between gap-2 ${
                     isSelected
                       ? "border-2 border-primary bg-white shadow-sm ring-2 ring-sky-200/70"
@@ -889,9 +938,14 @@ export default function CandidateWizardPage() {
                         {doc?.image_url ? (
                           <span>
                             {doc.detected_name || "Đã nhận diện"}
-                            {doc.detected_class ? (
-                              <span className="text-emerald-700 font-semibold"> · Lớp {doc.detected_class} ✓</span>
-                            ) : null}
+                            {doc.detected_class ? (() => {
+                              const m = String(doc.detected_class).match(/(10|11|12)/);
+                              return (
+                                <span className="text-emerald-700 font-semibold">
+                                  {" "}· Lớp {m ? m[1] : g} ✓
+                                </span>
+                              );
+                            })() : null}
                           </span>
                         ) : doc?.manual_entry ? (
                           <span className="text-amber-700 font-medium">Chế độ tự nhập điểm</span>
@@ -975,13 +1029,44 @@ export default function CandidateWizardPage() {
 
           {/* SPLIT-VIEW: TRÁI (5 cột) ẢNH GỐC ĐỐI CHIẾU | PHẢI (7 cột) BẢNG ĐIỂM CN 3 LỚP */}
           <div className="p-4 grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-            {/* Khung trái: Ảnh học bạ gốc + thanh đối chiếu Họ tên & Lớp nhỏ gọn */}
+            {/* Khung trái: Ảnh học bạ gốc rộng thoáng (chỉ hiển thị badge Lớp gọn trên tiêu đề) */}
             <div className="lg:col-span-5 bg-slate-100 rounded-xl border border-slate-300 p-3 space-y-2.5">
               <div className="flex items-center justify-between gap-2">
-                <span className="font-bold text-xs text-slate-800 truncate">
-                  Ảnh gốc đối chiếu: Học bạ Lớp {activeGrade}
-                  {activeDoc?.detected_class ? ` (${activeDoc.detected_class})` : ""}
-                </span>
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="font-bold text-xs text-slate-800 truncate">
+                    Ảnh gốc đối chiếu: Học bạ Lớp {activeGrade}
+                  </span>
+                  {activeDoc?.image_url && (() => {
+                    const m = String(activeDoc.detected_class || "").match(/(10|11|12)/);
+                    const gradeLabel = m ? `Lớp ${m[1]}` : `Lớp ${activeGrade}`;
+                    return (
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => focusRegionOnImage(activeDoc.class_bbox)}
+                          title="Bấm để định vị vùng Lớp trên ảnh"
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200 hover:bg-emerald-200/70 transition"
+                        >
+                          {gradeLabel} ✓
+                        </button>
+                        {activeDoc.class_bbox && (
+                          <div
+                            title="Ô cắt vùng Lớp trên ảnh — bấm để gióng sang ảnh gốc"
+                            className="cursor-pointer rounded border border-slate-300 bg-white px-0.5 py-0.5 hover:border-primary transition"
+                          >
+                            <BboxMiniCrop
+                              imageUrl={activeDoc.image_url}
+                              bbox={activeDoc.class_bbox}
+                              width={52}
+                              height={20}
+                              onClick={() => focusRegionOnImage(activeDoc.class_bbox)}
+                            />
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
+                </div>
                 <div className="flex items-center gap-1 shrink-0">
                   <button
                     type="button"
@@ -1011,7 +1096,7 @@ export default function CandidateWizardPage() {
 
               <div
                 ref={imageContainerRef}
-                className="max-h-[540px] overflow-auto rounded-lg border border-slate-300 bg-white p-1.5 shadow-inner"
+                className="max-h-[640px] overflow-auto rounded-lg border border-slate-300 bg-white p-1.5 shadow-inner"
               >
                 {activeDoc?.image_url ? (
                   <div
@@ -1041,42 +1126,6 @@ export default function CandidateWizardPage() {
                   </div>
                 )}
               </div>
-
-              {/* Thanh đối chiếu nhanh Họ tên & Lớp gọn gàng trên 1 hàng */}
-              {activeDoc?.image_url && (
-                <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 text-[11px]">
-                  <div className="sm:col-span-7 bg-white rounded-lg border border-slate-200 px-2.5 py-1.5 flex items-center justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="text-[10px] text-slate-500">Họ tên trên trang:</div>
-                      <div className="font-bold text-slate-800 truncate">
-                        {activeDoc.detected_name || form.full_name || "—"}
-                      </div>
-                    </div>
-                    <BboxMiniCrop
-                      imageUrl={activeDoc.image_url}
-                      bbox={activeDoc.student_name_bbox}
-                      width={88}
-                      height={22}
-                      onClick={() => focusRegionOnImage(activeDoc.student_name_bbox)}
-                    />
-                  </div>
-                  <div className="sm:col-span-5 bg-white rounded-lg border border-slate-200 px-2.5 py-1.5 flex items-center justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="text-[10px] text-slate-500">Lớp trên trang:</div>
-                      <div className="font-bold text-slate-800 truncate">
-                        {activeDoc.detected_class || `Lớp ${activeGrade}`}
-                      </div>
-                    </div>
-                    <BboxMiniCrop
-                      imageUrl={activeDoc.image_url}
-                      bbox={activeDoc.class_bbox}
-                      width={46}
-                      height={22}
-                      onClick={() => focusRegionOnImage(activeDoc.class_bbox)}
-                    />
-                  </div>
-                </div>
-              )}
             </div>
 
             {/* Khung phải: Bảng điểm Cả năm (CN) 3 năm theo đúng bố cục mẫu chuẩn + ảnh cắt nhỏ gọn */}
@@ -1140,6 +1189,16 @@ export default function CandidateWizardPage() {
                                       setActiveGrade(g);
                                       if (docG?.image_url && cell?.cell_bbox) {
                                         focusRegionOnImage(cell.cell_bbox);
+                                      } else {
+                                        setActiveHighlight(null);
+                                      }
+                                    }}
+                                    onClick={() => {
+                                      setActiveGrade(g);
+                                      if (docG?.image_url && cell?.cell_bbox) {
+                                        focusRegionOnImage(cell.cell_bbox);
+                                      } else {
+                                        setActiveHighlight(null);
                                       }
                                     }}
                                     onChange={(e) => handleScoreChange(g, subj, e.target.value)}
@@ -1414,25 +1473,65 @@ export default function CandidateWizardPage() {
                           <label className="block font-bold text-slate-700 mb-1">
                             Tổ hợp môn {idx + 1} <span className="text-red-600">(*)</span>
                           </label>
-                          <select
-                            value={w.combo_code}
-                            onChange={(e) => {
-                              dirtyRef.current = true;
-                              const val = e.target.value;
-                              setWishes((prev) =>
-                                prev.map((item, i) =>
-                                  i === idx ? { ...item, combo_code: val } : item
-                                )
-                              );
-                            }}
-                            className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-medium text-primary-dark focus:border-primary focus:outline-none"
-                          >
-                            {(m?.combos || [w.combo_code]).map((c: string) => (
-                              <option key={c} value={c}>
-                                {c} ({formatComboSubjects(c)})
-                              </option>
-                            ))}
-                          </select>
+                          {(() => {
+                            const majorCombos: string[] = m?.combos || [w.combo_code];
+                            const validCombos = majorCombos.filter((c) => getMissingSubjectsForCombo(c).length === 0);
+                            const invalidCombos = majorCombos.filter((c) => getMissingSubjectsForCombo(c).length > 0);
+                            const currentMissing = getMissingSubjectsForCombo(w.combo_code);
+                            const isInvalidCurrent = currentMissing.length > 0;
+                            return (
+                              <>
+                                <select
+                                  value={isInvalidCurrent ? "" : w.combo_code}
+                                  onChange={(e) => {
+                                    const val = e.target.value;
+                                    if (!val) return;
+                                    setErrorMsg("");
+                                    dirtyRef.current = true;
+                                    setWishes((prev) =>
+                                      prev.map((item, i) =>
+                                        i === idx ? { ...item, combo_code: val } : item
+                                      )
+                                    );
+                                  }}
+                                  className={`w-full px-3 py-2 rounded-lg border bg-white font-medium focus:outline-none ${
+                                    isInvalidCurrent
+                                      ? "border-red-400 text-red-700 bg-red-50/40 focus:border-red-500"
+                                      : "border-slate-300 text-primary-dark focus:border-primary"
+                                  }`}
+                                >
+                                  {isInvalidCurrent && (
+                                    <option value="" disabled>
+                                      {validCombos.length > 0
+                                        ? `-- Chọn tổ hợp bạn có đủ môn (tổ hợp ${w.combo_code} thiếu: ${currentMissing.join(", ")}) --`
+                                        : `-- Không đủ môn cho ngành này (thiếu: ${currentMissing.join(", ")}) --`}
+                                    </option>
+                                  )}
+                                  {validCombos.map((c: string) => (
+                                    <option key={c} value={c}>
+                                      {c} ({formatComboSubjects(c)})
+                                    </option>
+                                  ))}
+                                  {invalidCombos.map((c: string) => {
+                                    const miss = getMissingSubjectsForCombo(c);
+                                    return (
+                                      <option key={c} value={c} disabled className="text-slate-400">
+                                        {c} ({formatComboSubjects(c)}) — Không có môn: {miss.join(", ")}
+                                      </option>
+                                    );
+                                  })}
+                                </select>
+                                {isInvalidCurrent && (
+                                  <div className="mt-1 text-[11px] font-semibold text-red-600">
+                                    Bạn không có môn {currentMissing.join(", ")} nên không thể chọn {w.combo_code}.{" "}
+                                    {validCombos.length > 0
+                                      ? "Hãy chọn tổ hợp hợp lệ phía trên."
+                                      : "Vui lòng chọn ngành khác phù hợp với môn bạn đã học."}
+                                  </div>
+                                )}
+                              </>
+                            );
+                          })()}
                         </div>
 
                         <div className="md:col-span-3 flex items-center justify-between md:justify-end gap-2 pt-1 md:pt-4">
@@ -1496,6 +1595,15 @@ export default function CandidateWizardPage() {
             </button>
             <button
               onClick={async () => {
+                const invalidWish = findInvalidComboWish();
+                if (invalidWish) {
+                  const missStr = invalidWish.missing.length > 0 ? ` (thiếu môn: ${invalidWish.missing.join(", ")})` : "";
+                  setErrorMsg(
+                    `Nguyện vọng ${invalidWish.idx} (${invalidWish.majorName}) đang chọn tổ hợp ${invalidWish.combo}${missStr} không có trong bảng điểm của bạn. Vui lòng đổi sang tổ hợp hợp lệ hoặc xóa nguyện vọng này!`
+                  );
+                  return;
+                }
+                setErrorMsg("");
                 await saveDraftSilent(4);
                 setStep(4);
               }}
@@ -1656,6 +1764,21 @@ export default function CandidateWizardPage() {
             <CheckCircle2 className="w-4 h-4 text-emerald-600" />
             <span>Đã xác minh bảo mật chống tự động (Cloudflare Turnstile)</span>
           </div>
+
+          {findInvalidComboWish() && (
+            <div className="p-3.5 rounded-xl bg-red-50 border border-red-300 text-red-700 text-sm flex flex-wrap items-center justify-between gap-3">
+              <span>
+                Hồ sơ còn nguyện vọng chọn tổ hợp chưa có đủ điểm 3 môn thành phần. Vui lòng quay lại Bước 3 chọn lại tổ hợp hợp lệ rồi nộp lại.
+              </span>
+              <button
+                type="button"
+                onClick={() => setStep(3)}
+                className="px-3 py-1.5 rounded-lg bg-red-600 text-white text-xs font-bold hover:bg-red-700"
+              >
+                Về Bước 3 sửa ngay
+              </button>
+            </div>
+          )}
 
           <div className="flex justify-between pt-2">
             <button
