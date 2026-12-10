@@ -133,7 +133,8 @@ def _create_predictor(model_file: Path, params_file: Path, use_gpu: bool) -> pad
         cfg.switch_ir_optim(False)
     else:
         cfg.disable_gpu()
-        cfg.set_cpu_math_library_num_threads(4)
+        cpu_threads = max(1, int(os.getenv("OCR_CPU_THREADS", "2")))
+        cfg.set_cpu_math_library_num_threads(cpu_threads)
         try:
             cfg.enable_mkldnn()
         except Exception:

@@ -1,15 +1,6 @@
 export const STATIC_API_BASE =
   process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api/v1";
 
-const DEFAULT_HF_BACKEND =
-  process.env.NEXT_PUBLIC_CLOUD_BACKEND_ORIGIN ||
-  "https://thangwinai66-humg-ocr-backend.hf.space";
-
-function isVercelBrowserHost(): boolean {
-  if (typeof window === "undefined") return false;
-  return window.location.hostname.endsWith(".vercel.app");
-}
-
 function isRemoteBrowserHost(): boolean {
   if (typeof window === "undefined") return false;
   const h = window.location.hostname;
@@ -87,15 +78,11 @@ export async function apiFetch<T = any>(
     headers.set("Authorization", `Bearer ${token}`);
   }
 
-  const isLargeUploadOnVercel =
-    isVercelBrowserHost() && options.body instanceof FormData;
-  const base = isLargeUploadOnVercel
-    ? `${DEFAULT_HF_BACKEND.replace(/\/+$/, "")}/api/v1`
-    : getApiBase();
+  const base = getApiBase();
   const res = await fetch(`${base}${path}`, {
     ...options,
     headers,
-    credentials: isLargeUploadOnVercel ? "omit" : "same-origin",
+    credentials: "same-origin",
   });
 
   if (!res.ok) {

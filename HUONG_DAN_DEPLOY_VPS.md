@@ -25,10 +25,10 @@ git pull origin main
 
 > **Mẹo hay:** Bạn **không cần mua tên miền**. Frontend trên Vercel chạy qua Proxy nội bộ (`BACKEND_INTERNAL_URL`), nên VPS chỉ cần chạy trên cổng `8000` (`http://IP_VPS:8000`), còn người dùng & Ban Giám Khảo vẫn truy cập `https://humg-xet-tuyen-hocba.vercel.app` (HTTPS chuẩn, không lỗi CORS, không lỗi cắt ảnh).
 
-### Bước 1: Mở SSH vào VPS từ Laptop
-Trên PowerShell ở Laptop, gõ (thay `IP_VPS` bằng IP nhà cung cấp gửi cho bạn, chọn hệ điều hành **Ubuntu 22.04 LTS**):
+### Bước 1: Mở SSH vào VPS từ máy tính
+Trên PowerShell, gõ:
 ```powershell
-ssh root@IP_VPS
+ssh root@180.93.195.189
 ```
 
 ### Bước 2: Kéo code nhánh `main` về VPS và chạy 1 lệnh cài tự động
@@ -39,18 +39,13 @@ cd HOCBA-HUMG
 bash deploy_vps_ubuntu.sh
 ```
 Script sẽ tự động:
-1. Tạo **2 GB Swap** chống tràn RAM trên gói 58k.
-2. Cài Python, OpenCV/PaddleOCR system libs và `backend/.venv`.
-3. Nạp sẵn **45 ngành HUMG + 28 FAQ + 4 vai trò + 13 hồ sơ từ 25 ảnh học bạ thật**.
-4. Bật service chạy ngầm **24/7** (`hocba-backend`, 1 worker, tự bật lại khi VPS khởi động lại) và in ra link dạng:
-   `http://IP_VPS:8000`
+1. Tạo **3 GB Swap** chống tràn RAM trên gói 58k.
+2. Cài Python, OpenCV/PaddleOCR system libs và **PostgreSQL** ngay trên VPS.
+3. Tạo Database PostgreSQL `mda_admission` (kèm `pgcrypto`, `unaccent`, `pg_trgm`, `SKIP LOCKED`, `mv_round_dashboard_stats`) + nạp sẵn **45 ngành HUMG + FAQ + 4 vai trò + 13 hồ sơ từ 25 ảnh học bạ thật**.
+4. Bật service chạy ngầm **24/7** (`hocba-backend`, 1 worker, `OMP_NUM_THREADS=1`, tự bật lại khi VPS khởi động lại) trên cổng `8000`.
 
-### Bước 3: Trỏ Vercel sang Backend VPS mới (20 giây)
-1. Vào trang quản trị dự án trên **Vercel** → **Settings** → **Environment Variables**.
-2. Tạo hoặc sửa biến:
-   - **Name:** `BACKEND_INTERNAL_URL`
-   - **Value:** `http://IP_VPS:8000` *(thay đúng IP VPS vừa in ở Bước 2, không có dấu `/` ở cuối)*
-3. Sang tab **Deployments** → bấm `...` ở bản mới nhất → **Redeploy** *(hoặc trên Laptop chạy `Day_GiaoDien_Len_Vercel.bat` để đẩy luôn giao diện mới nhất từ `main` lên Vercel)*.
+### Bước 3: Cập nhật giao diện trên Vercel nối thẳng sang VPS
+Sau khi Bước 2 trên VPS báo `CAI DAT HOAN TAT!` (`{"status":"ok",...,"db_mode":"postgresql"}`), ngay trên máy tổng của bạn chỉ cần bấm đúp **`Day_GiaoDien_Len_Vercel.bat`** (đã trỏ sẵn mặc định vào `http://180.93.195.189:8000`, không cần chỉnh tay biến môi trường trên Vercel Dashboard!).
 
 ---
 

@@ -6,7 +6,7 @@ const nextConfig = {
   },
   async rewrites() {
     const defaultOrigin = process.env.VERCEL
-      ? "https://thangwinai66-humg-ocr-backend.hf.space"
+      ? "http://180.93.195.189:8000"
       : "http://127.0.0.1:8000";
     const rawOrigin = process.env.BACKEND_INTERNAL_URL || defaultOrigin;
     const backendOrigin = rawOrigin.replace(/\/+$/, "");

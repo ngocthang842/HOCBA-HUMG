@@ -1,3 +1,4 @@
+import asyncio
 from datetime import datetime, timezone
 
 from sqlalchemy import delete, select
@@ -8,6 +9,9 @@ from app.models.admission import AdmissionProfile, OcrJob, TranscriptDocument, T
 from app.ocr.factory import get_provider
 from app.ocr.preprocess import normalize_document_to_jpeg
 from app.services.alerts import compute_image_phash, recompute_profile_alerts
+
+
+_OCR_INFER_LOCK = asyncio.Semaphore(1)
 
 
 async def process_ocr_job(job_id: int) -> None:
@@ -71,14 +75,16 @@ async def process_ocr_job(job_id: int) -> None:
                 else:
                     db.add(StoredFileBlob(object_key=doc.object_key, content_type="image/jpeg", data=image_bytes))
 
-            doc.phash = compute_image_phash(image_bytes)
+            doc.phash = await asyncio.to_thread(compute_image_phash, image_bytes)
 
-            provider = get_provider()
-            result = provider.extract(
-                image_bytes,
-                hint_name=profile.full_name or "Nguyễn Văn An",
-                hint_grade=doc.grade_level,
-            )
+            async with _OCR_INFER_LOCK:
+                provider = await asyncio.to_thread(get_provider)
+                result = await asyncio.to_thread(
+                    provider.extract,
+                    image_bytes,
+                    hint_name=profile.full_name or "Nguyễn Văn An",
+                    hint_grade=doc.grade_level,
+                )
 
             doc.ocr_student_name = result.student_name
             doc.ocr_class_name = result.class_name
