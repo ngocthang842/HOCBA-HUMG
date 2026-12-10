@@ -67,7 +67,7 @@ class PublishAdmissionRequest(BaseModel):
 
 async def _get_scoped_major_codes(db: AsyncSession, ctx: CurrentUserContext) -> Optional[set[str]]:
     """Return None if ALL access, or set of allowed major_codes based on user_scopes."""
-    if ctx.has_role("SUPER_ADMIN", "ADMISSION_MANAGER", "AUDITOR", "SUPPORT"):
+    if ctx.has_role("SUPER_ADMIN", "AUDITOR", "SUPPORT"):
         return None
     for stype, sval in ctx.scopes:
         if stype == "ALL":
@@ -384,7 +384,7 @@ async def claim_next_profile(
                 ).scalars().all()
                 if not _profile_in_scope(pwishes, allowed_majors):
                     continue
-            if prof.assigned_reviewer_id and prof.assigned_reviewer_id != ctx.user.id and not ctx.has_role("ADMISSION_MANAGER", "SUPER_ADMIN"):
+            if prof.assigned_reviewer_id and prof.assigned_reviewer_id != ctx.user.id and not ctx.has_role("SUPER_ADMIN"):
                 continue
 
             try:
@@ -503,7 +503,7 @@ async def list_all_profiles(
     db: AsyncSession = Depends(get_db),
 ):
     allowed_majors = await _get_scoped_major_codes(db, ctx)
-    is_support_only = ctx.has_role("SUPPORT") and not ctx.has_role("SUPER_ADMIN", "ADMISSION_MANAGER", "REVIEWER", "AUDITOR")
+    is_support_only = ctx.has_role("SUPPORT") and not ctx.has_role("SUPER_ADMIN", "REVIEWER", "AUDITOR")
     scope_key = "all" if allowed_majors is None else f"u:{ctx.user.id}"
     can_cache = not q and not major_code and not alert_code
     cache_key = f"staff:profiles:{scope_key}:{int(is_support_only)}:{round_id or 0}:{status}:{page}:{page_size}"
@@ -777,7 +777,7 @@ async def act_on_profile(
     if action not in ("APPROVE", "NEED_UPDATE", "PROPOSE_REJECT", "REJECT"):
         raise HTTPException(status_code=400, detail="Hành động không hợp lệ")
     if action == "REJECT" and not ctx.has_permission("review_reject"):
-        raise HTTPException(status_code=403, detail="Chỉ Trưởng ban tuyển sinh hoặc Admin mới được Từ chối chính thức")
+        raise HTTPException(status_code=403, detail="Chỉ Quản trị hệ thống (Admin) mới được Từ chối chính thức")
 
     prof = (await db.execute(select(AdmissionProfile).where(AdmissionProfile.id == profile_id))).scalar_one_or_none()
     if not prof:
@@ -841,7 +841,7 @@ async def get_assignments(
             select(User)
             .join(UserRole, User.id == UserRole.user_id)
             .join(Role, UserRole.role_id == Role.id)
-            .where(Role.code.in_(["REVIEWER", "ADMISSION_MANAGER"]))
+            .where(Role.code.in_(["REVIEWER"]))
         )
     ).scalars().all()
 

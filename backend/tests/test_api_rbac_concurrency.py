@@ -57,11 +57,10 @@ async def _login(ac: AsyncClient, email: str, password: str = "Mda@2026!") -> st
 
 
 @pytest.mark.asyncio
-async def test_rbac_5_roles_enforcement(client: AsyncClient):
+async def test_rbac_4_roles_enforcement(client: AsyncClient):
     cand_tok = await _login(client, "thisinh@mda.edu.vn")
     sup_tok = await _login(client, "support@mda.edu.vn")
     rev_cntt_tok = await _login(client, "reviewer1@mda.edu.vn")
-    mgr_tok = await _login(client, "manager@mda.edu.vn")
     adm_tok = await _login(client, "admin@mda.edu.vn")
 
     # 1. CANDIDATE cannot access any /staff endpoint -> 403
@@ -91,8 +90,8 @@ async def test_rbac_5_roles_enforcement(client: AsyncClient):
     r = await client.put("/api/v1/staff/config", json={"ai_advanced_enabled": True}, headers={"Authorization": f"Bearer {rev_cntt_tok}"})
     assert r.status_code == 403
 
-    # 6. ADMISSION_MANAGER cannot create SUPER_ADMIN or backup/restore -> 403
-    r = await client.post("/api/v1/staff/datacenter/backups/create", headers={"Authorization": f"Bearer {mgr_tok}"})
+    # 6. REVIEWER cannot create SUPER_ADMIN or backup/restore -> 403
+    r = await client.post("/api/v1/staff/datacenter/backups/create", headers={"Authorization": f"Bearer {rev_cntt_tok}"})
     assert r.status_code == 403
 
     # 7. SUPER_ADMIN can create backup -> 200

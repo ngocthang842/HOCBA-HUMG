@@ -98,10 +98,9 @@ HIGH_SCHOOLS_SEED = [
 
 ROLE_META = {
     "SUPER_ADMIN": ("Quản trị hệ thống", 0),
-    "ADMISSION_MANAGER": ("Trưởng ban tuyển sinh", 1),
-    "REVIEWER": ("Cán bộ xét duyệt", 2),
-    "SUPPORT": ("Cán bộ hỗ trợ", 3),
-    "CANDIDATE": ("Thí sinh", 4),
+    "REVIEWER": ("Cán bộ xét duyệt", 1),
+    "SUPPORT": ("Cán bộ hỗ trợ", 2),
+    "CANDIDATE": ("Thí sinh", 3),
 }
 
 
@@ -365,11 +364,10 @@ async def run_seed() -> None:
             if not (await db.execute(select(SystemSetting).where(SystemSetting.key == k))).scalar_one_or_none():
                 db.add(SystemSetting(key=k, value=v))
 
-        # 10. Demo Accounts for all 6 roles
+        # 10. Demo Accounts for 4 roles
         pw_hash = hash_password(settings.SEED_DEFAULT_PASSWORD)
         demo_users = [
             ("admin@mda.edu.vn", "0901000001", "Quản trị hệ thống MDA", "SUPER_ADMIN", [("ALL", "*")]),
-            ("manager@mda.edu.vn", "0901000002", "Trưởng ban tuyển sinh MDA", "ADMISSION_MANAGER", [("ALL", "*")]),
             ("reviewer1@mda.edu.vn", "0901000003", "Cán bộ duyệt CNTT", "REVIEWER", [("FACULTY", "CNTT")]),
             ("reviewer2@mda.edu.vn", "0901000004", "Cán bộ duyệt tổng hợp", "REVIEWER", [("ALL", "*")]),
             ("support@mda.edu.vn", "0901000005", "Cán bộ hỗ trợ tuyển sinh", "SUPPORT", [("ALL", "*")]),
